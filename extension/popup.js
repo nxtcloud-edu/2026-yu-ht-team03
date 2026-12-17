@@ -1,4 +1,23 @@
-document.querySelector('button').onclick=async()=>{
+const info=document.querySelector('#info')
+chrome.storage.local.get(['auto','ai','status']).then(state=>{
+ for(const name of ['auto','ai']){
+   const input=document.getElementById(name)
+   input.checked=!!state[name]
+   input.onchange=()=>chrome.storage.local.set({[name]:input.checked})
+ }
+ if(state.status)info.textContent=state.status
+})
+chrome.storage.onChanged.addListener(change=>{
+ if(change.status)info.textContent=change.status.newValue
+})
+document.querySelector('#sync').onclick=async()=>{
+ try{
+   const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
+   info.textContent='확인 중…'
+   await chrome.tabs.sendMessage(tab.id,{type:'scan'})
+ }catch{info.textContent='연성대 E-Class를 열고 새로고침한 뒤 다시 시도하세요.'}
+}
+document.querySelector('#manual').onclick=async()=>{
  const info=document.querySelector('#info')
  try{
  const [tab]=await chrome.tabs.query({active:true,currentWindow:true})

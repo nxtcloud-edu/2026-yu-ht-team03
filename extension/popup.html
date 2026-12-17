@@ -1,1 +1,11 @@
-<!doctype html><meta charset="utf-8"><style>body{width:260px;padding:12px;font:14px/1.7 sans-serif}button{border:0;border-radius:10px;background:#624be4;color:white;padding:12px;cursor:pointer}</style><b>Campus ON · E-Class</b><p id="info">연성대학교 E-Class에서 가져올 공지 한 건의 제목과 내용을 드래그해 선택하세요.</p><button>선택한 공지 가져오기</button><script src="popup.js"></script>
+<!doctype html><meta charset="utf-8"><style>body{width:300px;margin:18px;font:14px/1.6 sans-serif;color:#27243c}button,a{display:block;border:0;border-radius:10px;background:#624be4;color:white;padding:12px;cursor:pointer;width:100%;margin:10px 0}button+button{background:#eeebff;color:#4430ad}small,label{display:block;margin:8px 0}small{color:#686477}a{width:auto;text-align:center;text-decoration:none}#info{background:#f6f6fa;padding:10px}</style>
+<b>Campus ON · 연성대 E-Class</b>
+<p id="info">로그인 후 과제 또는 강좌 목록에서 실행하세요.</p>
+<label><input type="checkbox" id="auto"> 로그인 후 자동 등록</label>
+<small>강좌와 과제 링크를 열어보며 조회 기록이 남을 수 있어요. 과제명, 과목, 마감, 과제 번호만 내 PC에 전달합니다. 개인 브라우저에서만 사용하세요.</small>
+<label><input type="checkbox" id="ai"> Gemini로 과제별 작업 계획 만들기</label>
+<small>선택하면 신규 과제 정보가 Google에 전송됩니다.</small>
+<button id="sync">지금 과제 가져오기</button>
+<button id="manual">선택한 공지 가져오기</button>
+<a href="http://127.0.0.1:8000/" target="_blank">Campus ON 열기 ↗</a>
+<script src="popup.js"></script>
