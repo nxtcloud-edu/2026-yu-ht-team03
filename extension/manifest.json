@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Campus ON · 연성대 E-Class",
+  "version": "1.0",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}
