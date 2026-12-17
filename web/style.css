@@ -684,3 +684,7 @@ dialog[open]::backdrop{animation:fade .2s ease-out}
 .guide-note{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;line-height:1.5;color:var(--ink2);background:var(--line2);border-radius:10px;padding:9px 11px;margin:0 0 14px}
 .guide-note svg{margin-top:2px;color:var(--accent)}
 #history .by{display:block;margin-top:6px;font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.02em}
+
+/* 대시보드: 지금 할 일 → 일주일 D-day → 오늘 */
+#view>.panel:last-child,#view>section.panel:not(.now){margin-top:4px}
+.priorityDue.strong{color:#fff;background:#ffffff24}

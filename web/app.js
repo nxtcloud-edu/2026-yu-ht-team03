@@ -8,7 +8,7 @@ const gap=s=>Math.round((dt(s)-dt(today))/86400000),day=s=>['일','월','화','�
 const colors=['#2563eb','#e8590c','#12a150','#9333ea','#c99a06','#0891b2']
 let slide=0,swipe=null
 const dday=t=>t.done?'완료':gap(t.due)<0?'기한 지남':gap(t.due)===0?'D-Day':'D-'+gap(t.due)
-const tone=t=>t.done?'gray':gap(t.due)<=0?'red':gap(t.due)<3?'orange':''
+const tone=t=>t.done?'gray':gap(t.due)<0?'red':gap(t.due)===0?'strong':''
 const fmt=m=>m<60?m+'분':(Math.round(m/6)/10)+'시간'
 const courses=()=>[...new Set([...tasks.map(t=>t.course),...lectures.map(l=>l.course),...(library?.classes||[]).map(c=>c.name)])]
 const wd=s=>(dt(s).getDay()+6)%7,mins=h=>Number(h.slice(0,2))*60+Number(h.slice(3)),nowMin=()=>{const n=new Date();return n.getHours()*60+n.getMinutes()}
@@ -54,7 +54,7 @@ function render(){
  '<small>메뉴</small>'+nav.map((n,i)=>btn('nav'+i,icon(['layout-dashboard','calendar-days','book-open','list-checks','folder-open','sparkles','cloud-download'][i])+n+(i===5?icon('chevron-right',16):''),'nav '+(i===5?'assistantNav ':'')+(page===i?'active':''))).join('')+
  '<hr><small>내 과목</small><div class="subjects">'+courses().map((c,i)=>btn('course'+i,'<i style="background:'+color(c)+'"></i>'+esc(c),'nav '+(course===c?'active':''))).join('')+'</div><footer>'+
  btn('settings',icon('settings')+'설정','nav')+'</footer>'
- $('#top').innerHTML=btn('menu',icon('menu'),'mobile','메뉴')+'<div class="title"><small>'+Number(today.slice(5,7))+'월 '+Number(today.slice(8))+'일 '+day(today)+'요일 · <span id="clock">'+hhmm()+'</span></small><h1>'+nav[page]+'</h1></div><div class="spacer"></div>'+(page===0?btn('lms',icon('cloud-download',17)+'E-Class 가져오기','light'):'')+(page===6?'':btn(page===4?'portfolio':page===2?'lecture':'new',icon('plus',18)+(page===4?'새 포트폴리오':page===2?'수업 추가':'일정 추가'),'primary'))
+ $('#top').innerHTML=btn('menu',icon('menu'),'mobile','메뉴')+'<div class="title"><small>'+Number(today.slice(5,7))+'월 '+Number(today.slice(8))+'일 '+day(today)+'요일 · <span id="clock">'+hhmm()+'</span></small><h1>'+nav[page]+'</h1></div><div class="spacer"></div>'+(page===6?'':btn(page===4?'portfolio':page===2?'lecture':'new',icon('plus',18)+(page===4?'새 포트폴리오':page===2?'수업 추가':'일정 추가'),'primary'))
  $('#view').innerHTML=[dashboard,calendarPage,timetable,allTasks,portfolio,chat,showLibrary][page]()
  if(page!==lastPage){const v=$('#view');v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter');lastPage=page;clearTimeout(v.t);v.t=setTimeout(()=>v.classList.remove('enter'),900)}
  if($('#history')){const h=$('#history');h.scrollTop=h.scrollHeight;$('#question button').disabled=pending.has(room().id)}
@@ -73,7 +73,7 @@ function why(t,m=0,auto=false){
  return s
 }
 // ---- 시간 계산과 비서 규칙 (규칙이 사실을 계산하고, Gemini가 있으면 문장을 다듬는다) ----
-let nowEnter=false,lastPage=-1
+let nowEnter=false,lastPage=-1,avail=0
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 const hhmm=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
 function schedule(){
@@ -187,10 +187,13 @@ function now(){
  const p=sort(tasks.filter(t=>!t.done)),late=p.filter(t=>gap(t.due)<0).length,hot=Math.max(1,p.filter(t=>gap(t.due)<=0).length)
  if(!p.length)return '<section class="now"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span></div><h2>남은 할 일이 없어요</h2><p class="why">공지를 붙여넣으면 마감과 중요도를 읽어 다음 할 일을 골라 드려요.</p><div class="now-act">'+btn('notice',icon('file-text',17)+'공지 붙여넣기','accent')+btn('lms',icon('cloud-download',17)+'E-Class 가져오기','ghost')+'</div></div></section>'
  slide=Math.min(slide,p.length-1)
- const sc=schedule(),fm=sc.free>=15?sc.free:0,enter=nowEnter;nowEnter=false
- const card=(t,i)=>'<div class="heroSlide'+(i>=hot?' later':'')+'"><div class="priorityTitle"><h2>'+esc(t.title)+'</h2><span class="priorityDue '+tone(t)+'">'+dday(t)+'</span></div><div class="now-meta"><span><i class="dot" style="background:'+color(t.course)+'"></i>'+esc(t.course)+'</span><strong>'+icon('alarm-clock',15)+deadlineLabel(t)+' 마감</strong><span>'+icon('clock-3',15)+'예상 '+durationText(t.minutes)+'</span></div><p class="why">'+esc(why(t,fm,!!fm))+'</p><div class="now-act">'+btn('go'+t.id,'과제하러 가기 '+icon('arrow-right',17),'accent')+btn('view'+t.id,'자세히 보기','ghost')+btn('done'+t.id,icon('check',16)+'완료','ghost')+btn('plan','오늘의 추천 계획 '+icon('arrow-right',15),'ghost planLink')+'</div></div>'
+ // 남은 시간을 고르면(avail) 그 시간 안에 끝낼 과제 카드로 넘기고, 아니면 다음 수업까지 남은 시간을 쓴다.
+ const sc=schedule(),auto=!avail&&sc.free>=15,fm=avail||(auto?sc.free:0),enter=nowEnter;nowEnter=false
+ if(avail){const best=pick(avail);slide=Math.max(0,p.indexOf(best))}
+ const chips='<div class="chips"><small>남은 시간</small>'+[30,60,120].map(m=>btn('avail'+m,fmt(m),avail===m?'on':'')).join('')+'</div>'
+ const card=(t,i)=>'<div class="heroSlide'+(i>=hot?' later':'')+'"><div class="priorityTitle"><h2>'+esc(t.title)+'</h2><span class="priorityDue '+tone(t)+'">'+dday(t)+'</span></div><div class="now-meta"><span><i class="dot" style="background:'+color(t.course)+'"></i>'+esc(t.course)+'</span><strong>'+icon('alarm-clock',15)+deadlineLabel(t)+' 마감</strong><span>'+icon('clock-3',15)+'예상 '+durationText(t.minutes)+'</span></div><p class="why">'+esc(why(t,fm,auto))+'</p><div class="now-act">'+btn('go'+t.id,'과제하러 가기 '+icon('arrow-right',17),'accent')+btn('view'+t.id,'자세히 보기','ghost')+btn('done'+t.id,icon('check',16)+'완료','ghost')+btn('plan','오늘의 추천 계획 '+icon('arrow-right',15),'ghost planLink')+'</div></div>'
  const dots=p.length>1?'<div class="heroDots"><button type="button" class="heroNav" data-act="heroPrev" aria-label="이전 과제"'+(slide?'':' disabled')+'>‹</button>'+p.map((t,i)=>'<button type="button" class="heroDot'+(i===slide?' on':'')+(i>=hot?' later':'')+'" data-act="heroDot'+i+'" aria-label="'+esc(t.title)+' 보기" title="'+esc(t.title)+'"></button>').join('')+'<button type="button" class="heroNav" data-act="heroNext" aria-label="다음 과제"'+(slide>=p.length-1?' disabled':'')+'>›</button></div>':''
- return '<section class="now'+(enter?' enter':'')+'"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span>'+(sc.text?'<span class="free">'+icon('book-open',14)+esc(sc.text)+'</span>':'')+(late?'<span class="priorityDue red">기한 지남 '+late+'건</span>':'')+dots+'</div>'+
+ return '<section class="now'+(enter?' enter':'')+'"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span>'+(sc.text?'<span class="free">'+icon('book-open',14)+esc(sc.text)+'</span>':'')+chips+dots+'</div>'+
  '<div class="heroCarousel" data-hot="'+hot+'"><div class="heroTrack" style="transform:translateX('+(-slide*100)+'%)">'+p.map(card).join('')+'</div></div></div></section>'
 }
 function heroGo(h,i){
@@ -245,7 +248,7 @@ document.addEventListener('wheel',e=>{
 },{passive:false})
 function steps(){
  const s=[[lectures.length>0,'book-open','시간표 등록','수업 시간을 넣으면 공강에 맞춰 할 일을 골라 드려요.','lecture','수업 추가'],
- [tasks.some(t=>t.eclass_id)||!!library,'cloud-download','E-Class 연동','강의실 공지와 과제를 한 번에 가져와요.','lms','연동하러 가기'],
+ [tasks.some(t=>t.eclass_id||/E-Class 공지/.test(t.note||''))||!!library||!!localStorage.getItem('demo-class-connected'),'cloud-download','E-Class 연동','강의실 공지와 과제를 한 번에 가져와요.','lms','연동하러 가기'],
  [tasks.length>0,'plus','과제 직접 추가','단톡방이나 수업 중에 들은 과제도 넣어 두세요.','new','과제 추가']]
  const done=s.filter(x=>x[0]).length
  if(done===3)return ''
@@ -276,26 +279,26 @@ function timeline(){
  (late.length?'<div class="late">'+late.map(t=>btn('edit'+t.id,icon('alarm-clock',15)+'<span>'+esc(t.title)+'</span><small>'+(-gap(t.due))+'일 지남</small>')).join('')+'</div>':'')+
  (html?'<div class="tl">'+html+'</div>':'<p class="empty-s">오늘은 수업도 마감도 없어요.</p>')+'</section>'
 }
-function soon(){
- const p=sort(tasks.filter(t=>!t.done&&gap(t.due)>=0&&gap(t.due)<=3))
- return '<section class="panel"><div class="line"><h3>마감 임박</h3><small class="dueCount">3일 내 '+p.length+'개</small><div class="spacer"></div>'+btn('nav3','전체 '+icon('chevron-right',15),'muted')+'</div>'+
- (p.length?rows(p.slice(0,5))+(p.length>5?'<p class="hint">외 '+(p.length-5)+'건 더 있어요.</p>':''):'<p class="empty-s">3일 안에 마감되는 과제가 없어요.</p>')+'</section>'
-}
-function weekList(){
- const p=tasks.filter(t=>!t.done),days=[...Array(7)].map((_,i)=>{const s=plus(today,i);return [s,p.filter(t=>i?t.due===s:t.due<=s).reduce((n,t)=>n+t.minutes,0)]}),max=Math.max(240,...days.map(d=>d[1])),over=days.filter(d=>d[1]>180).length
- return '<section class="panel"><div class="line"><h3>이번 주 작업량</h3><div class="spacer"></div>'+(over?'<span class="warn">과부하 '+over+'일</span>':'<small>여유 있어요</small>')+'</div><div class="wk">'+
- days.map(([s,m],i)=>btn('day'+s,'<span class="d"><b>'+(i?day(s):'오늘')+'</b><small>'+Number(s.slice(8))+'일</small></span><span class="track"><i style="width:'+(m?Math.max(4,m/max*100):0)+'%"></i></span><span class="amt">'+(m?fmt(m):'–')+'</span>','wrow'+(m>180?' over':'')+(i?'':' today'),s+' 작업 '+fmt(m))).join('')+
- '</div><p class="hint">마감일 기준 예상 작업 시간 · 하루 3시간을 넘으면 빨간색</p></section>'
-}
-function courseTiles(){
- const all=courses(),list=all.map(c=>[c,sort(tasks.filter(t=>t.course===c&&!t.done))]).filter(x=>x[1].length).slice(0,6)
- if(!list.length)return ''
- return '<div class="line courseHeading"><h3>과목별 과제</h3><span class="count">'+tasks.filter(t=>!t.done).length+'개 남음</span><div class="spacer"></div>'+btn('nav3','전체 보기 '+icon('chevron-right',15),'muted')+'</div><div class="tiles">'+list.map(([c,p])=>'<button type="button" data-act="course'+all.indexOf(c)+'" class="tile" style="--c:'+color(c)+'"><b>'+esc(c)+'</b><small>'+esc(p[0].title)+'</small><span class="tileFoot"><span class="badge '+tone(p[0])+'">'+dday(p[0])+'</span><em>'+p.length+'개 남음</em></span></button>').join('')+'</div>'
+function miniWeek(){
+ const from=Math.min(9,...lectures.map(l=>Math.floor(mins(l.start)/60))),to=Math.max(18,...lectures.map(l=>Math.ceil(mins(l.end)/60))),H=30,td=wd(today),n=nowMin(),mon=plus(today,-td)
+ const y=v=>(v-from*60)/60*H
+ let html='<div class="tt mini" style="--days:7;--h:'+H+'px"><div></div>'
+ for(let d=0;d<7;d++)html+='<b class="'+(d===td?'today':'')+(d<td?' gone':'')+'">'+'월화수목금토일'[d]+'</b>'
+ html+='<div class="hours">'+[...Array(to-from)].map((_,i)=>'<span>'+(from+i)+'</span>').join('')+'</div>'
+ for(let d=0;d<7;d++){
+ html+='<div class="tcol'+(d===td?' today':'')+(d<td?' gone':'')+'" style="height:'+(to-from)*H+'px">'+lectures.filter(l=>l.day===d).map(l=>'<button type="button" data-act="lec'+l.id+'" class="lec" title="'+esc(l.course)+' '+l.start+'–'+l.end+(l.room?' '+esc(l.room):'')+'" style="top:'+y(mins(l.start))+'px;height:'+(y(mins(l.end))-y(mins(l.start)))+'px;--c:'+color(l.course)+'"><b>'+esc(l.course)+'</b></button>').join('')+
+ (d===td&&n>=from*60&&n<to*60?'<i class="nowline" style="top:'+y(n)+'px"></i>':'')+'</div>'
+ }
+ html+='</div>'
+ return '<section class="panel mini-week"><div class="line"><h3>이번 주 시간표</h3><div class="spacer"></div>'+btn('nav2','전체 시간표 '+icon('chevron-right',15),'muted')+'</div>'+
+ (lectures.length?html:'<p class="empty-s">시간표를 등록하면 이번 주 수업과 마감이 여기에 보여요.</p>')+'</section>'
 }
 function dashboard(){
- return steps()+(tasks.length?now():'')+weekStrip()+courseTiles()+'<div class="dash">'+timeline()+soon()+weekList()+'</div>'+
+ return steps()+(tasks.length?now():'')+weekStrip()+'<div class="dash two">'+timeline()+miniWeek()+'</div>'+
  (tasks.some(t=>t.demo)?'<p class="hint">예시 데이터가 들어 있어요. 설정에서 한 번에 지울 수 있어요.</p>':'')
 }
+
+
 function calendar(){
  const y=month.getFullYear(),m=month.getMonth(),a=new Date(y,m,1).getDay(),num=new Date(y,m+1,0).getDate()
  let cells=[...'일월화수목금토'].map(v=>'<small>'+v+'</small>').join('')
@@ -746,6 +749,7 @@ document.addEventListener('click',async e=>{
  else if(a.startsWith('day'))go(1,{selected:a.slice(3)})
  else if(a==='prev'||a==='next'){month=new Date(month.getFullYear(),month.getMonth()+(a==='prev'?-1:1),1);render()}
  else if(a.startsWith('tab')){filter=id;render()}
+ else if(a.startsWith('avail')){avail=avail===id?0:id;render()}
  else if(a.startsWith('heroDot'))heroGo(b.closest('.now').querySelector('.heroCarousel'),id)
  else if(a==='heroPrev'||a==='heroNext'){const h=b.closest('.now').querySelector('.heroCarousel');heroGo(h,slide+(a==='heroNext'?1:-1))}
  else if(a.startsWith('done')){
