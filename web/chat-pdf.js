@@ -26,12 +26,12 @@ function pdfBar(r){
  const chosen=manual?docs.filter(d=>r.pdfSelection.includes(d.file)):[]
  const label=manual?'PDF '+chosen.length+'개 선택':r.subject?'과목 PDF '+docs.length+'개':'PDF 가져오기'
  return btn('chatDocs',icon('file-text',15)+label,'chip'+(chosen.length?' on':''))+
- '<small>'+esc(manual?(chosen.map(d=>d.title).join(' · ')||'PDF 사용 안 함'):'PDF를 질문하면 해당 과목 자료를 Gemini로 전송해요.')+'</small>'
+ '<small>'+esc(manual?(chosen.map(d=>d.title).join(' · ')||'PDF 사용 안 함'):'PDF를 질문하면 해당 과목 자료를 AI에 보내 읽게 해요.')+'</small>'
 }
 function pickPdfs(){
  const r=room(),docs=pdfChoices(r)
  const selected=new Set(r.pdfSelection||[])
- popup('PDF 가져오기','<p>이 채팅에서 Gemini가 읽을 자료를 선택하세요. 선택한 PDF 원본이 질문과 함께 Google에 전송돼요.</p>'+
+ popup('PDF 가져오기','<p>이 채팅에서 AI가 읽을 자료를 선택하세요. 선택한 PDF 원본이 질문과 함께 외부 AI 서비스로 전송돼요.</p>'+
  '<div id="docChoices">'+docs.map((d,i)=>'<label><input type="checkbox" value="'+i+'" '+(selected.has(d.file)?'checked':'')+'><span>'+esc(d.title)+'<small>'+esc(d.subject||'내 컴퓨터')+'</small></span></label>').join('')+'</div>'+
  (!docs.length?'<p class="hint">연결된 자료가 없어요. E-Class에서 동기화하거나 아래에서 PDF를 첨부하세요.</p>':'')+
  '<label class="pdfUpload">내 컴퓨터에서 PDF 추가<input type="file" multiple accept=".pdf,application/pdf"></label><small>개당 6MB · 합계 12MB, 6개, 150쪽 이내. 직접 추가한 파일은 이 탭에서만 유지돼요.</small>'+

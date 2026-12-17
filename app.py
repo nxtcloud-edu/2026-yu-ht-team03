@@ -303,7 +303,7 @@ def reserve_gemini():
                           (now-seconds,limit-1)).fetchone()
             if hit and hit[0]+seconds>blocked:
                 blocked=hit[0]+seconds
-                reason=f"이 앱의 최근 {label} Gemini 요청 한도({limit}회)에 도달했어요."
+                reason=f"이 앱의 최근 {label} AI 요청 한도({limit}회)에 도달했어요."
         if blocked>now:
             when=datetime.fromtimestamp(blocked+1).strftime("%m/%d %H:%M:%S")
             raise HTTPException(429,f"{reason} {when}부터 다시 시도하세요. 새 채팅도 한도를 공유해요.")
@@ -312,7 +312,7 @@ def reserve_gemini():
 @app.post("/api/analyze")
 def analyze(x:Input):
     if x.pdfs and not (x.mode=="chat" and x.ai and key):
-        raise HTTPException(400,"PDF 질문은 Gemini 키가 설정되어 있어야 해요.")
+        raise HTTPException(400,"PDF 질문은 AI 키가 설정되어 있어야 해요.")
     extra,img=read_file(x)
     if x.mode=="timetable" and not img:
         raise HTTPException(400,"시간표 이미지가 필요해요.")
@@ -321,7 +321,7 @@ def analyze(x:Input):
         raise HTTPException(400,"읽을 수 있는 텍스트가 없습니다. 내용을 붙여넣어 주세요.")
     if not (key and x.ai):
         if img:
-            raise HTTPException(400,"이미지는 Gemini 연결과 사용 동의가 필요해요. 공지 글을 붙여넣어도 됩니다.")
+            raise HTTPException(400,"이미지는 AI 연결과 사용 동의가 필요해요. 공지 글을 붙여넣어도 됩니다.")
         return local(s,x.mode)
     task={"portfolio":"프로젝트를 정리해 title과 note를 반환. note는 개요, 주요 작업, 기술, 본인 기여, 결과를 줄바꿈으로 구분. 근거 없는 기여나 성과는 확인 필요로 표시.",
           "eclass":'각 과제의 예상 소요 시간, 중요 여부, 짧은 한국어 작업 계획을 작성한다. id를 유지하고 {"plans":[{"id":1,"minutes":60,"important":false,"note":"계획"}]} 형식으로 반환한다. 제출 조건은 지어내지 않는다.',
@@ -380,7 +380,7 @@ def analyze(x:Input):
                 c.execute("UPDATE gemini_calls SET blocked_until=max(blocked_until,?)",
                           (datetime.now(timezone.utc).timestamp()+delay,))
             when=(datetime.now()+timedelta(seconds=delay+1)).strftime("%m/%d %H:%M:%S")
-            raise HTTPException(429,f"Google의 Gemini 요청 한도에 도달했어요. 앱에서 {when}부터 재시도할 수 있어요. 새 채팅도 한도를 공유해요.") from None
+            raise HTTPException(429,f"AI 서비스 요청 한도에 도달했어요. 앱에서 {when}부터 재시도할 수 있어요. 새 채팅도 한도를 공유해요.") from None
         detail={
             400:"요청 형식 또는 키를 확인하세요.",
             401:"키 인증에 실패했어요.",
@@ -391,15 +391,15 @@ def analyze(x:Input):
         }.get(status,"서비스 요청에 실패했어요.")
         if "API_KEY_INVALID" in err.response.text:
             detail="유효하지 않은 API 키입니다. 발급받은 키를 다시 설정하세요."
-        raise HTTPException(502,f"Gemini HTTP {status} · {detail}") from None
+        raise HTTPException(502,f"AI 연결 실패(HTTP {status}) · {detail}") from None
     except httpx.TimeoutException:
-        raise HTTPException(504,"Gemini 응답 시간이 초과됐어요.") from None
+        raise HTTPException(504,"AI 응답 시간이 초과됐어요.") from None
     except httpx.RequestError:
-        raise HTTPException(502,"Gemini에 연결하지 못했어요. 네트워크와 인증서 설정을 확인하세요.") from None
+        raise HTTPException(502,"AI 서비스에 연결하지 못했어요. 네트워크와 인증서 설정을 확인하세요.") from None
     except UnicodeEncodeError:
         raise HTTPException(400,"API 키에 잘못된 문자가 포함돼 있어요.") from None
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-        raise HTTPException(502,"Gemini의 응답에서 분석 결과를 읽을 수 없어요.") from None
+        raise HTTPException(502,"AI 응답에서 분석 결과를 읽을 수 없어요.") from None
 
 @app.get("/api/eclass/extension.zip")
 def download_extension():
@@ -449,9 +449,9 @@ def sync(batch:SyncBatch):
                 if isinstance(p,dict) and type(p.get("id")) is int and isinstance(p.get("note"),str) and p["note"].strip():
                     plans[p["id"]]=p
         except (HTTPException,TypeError,ValueError):
-            warning="Gemini 분석 실패 · 기본 계획으로 등록"
+            warning="AI 분석 실패 · 기본 계획으로 등록"
     if batch.ai and len(plans.keys() & fresh.keys())<len(new):
-        warning=warning or ("일부 기본 계획 사용" if key else "Gemini 키 없음 · 기본 계획으로 등록")
+        warning=warning or ("일부 기본 계획 사용" if key else "AI 키 없음 · 기본 계획으로 등록")
     added=0
     enriched=0
     with db() as c:

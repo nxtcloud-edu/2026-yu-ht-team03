@@ -320,7 +320,7 @@ function timetable(){
  return '<section class="panel"><div class="line"><h3>이번 학기 시간표</h3><small>수업 블록을 누르면 수정할 수 있어요</small><div class="spacer"></div>'+btn('scanSchedule',icon('sparkles',16)+'시간표 이미지 가져오기','light')+(lectures.length?btn('clearTimetable','전체 삭제','light danger'):'')+'</div>'+(lectures.length?'':'<p>아직 등록된 수업이 없어요. 오른쪽 위 수업 추가로 시간표를 만들어 보세요. 시간표가 있으면 다음 수업 전 빈 시간에 맞춰 할 일을 추천해 드려요.</p>')+html+'</div></section>'
 }
 function imageTimetable(){
- popup('시간표 이미지 가져오기','<form id="scanTable"><label>시간표 이미지<input type="file" accept="image/png,image/jpeg,image/webp" required></label><small>PNG, JPG, WebP · 최대 6MB · 이름과 학번은 가려 주세요.</small><img hidden alt="선택한 시간표 미리보기"><label class="agree"><input type="checkbox" required> 시간표 이미지를 Google Gemini로 전송해 분석합니다.</label><button class="primary" '+(ai?'':'disabled')+'>시간표 분석하기</button><p role="status">'+(ai?'':'현재 로컬 모드입니다. 무료 등급 Gemini 키가 연결되면 분석할 수 있어요.')+'</p></form><form id="tableReview" hidden><p>시간과 요일을 확인하세요. 선택한 수업만 기존 시간표에 추가됩니다.</p><div id="scanRows"></div><p role="status"></p><button class="primary">선택한 수업 저장</button></form>')
+ popup('시간표 이미지 가져오기','<form id="scanTable"><label>시간표 이미지<input type="file" accept="image/png,image/jpeg,image/webp" required></label><small>PNG, JPG, WebP · 최대 6MB · 이름과 학번은 가려 주세요.</small><img hidden alt="선택한 시간표 미리보기"><label class="agree"><input type="checkbox" required> 시간표 이미지를 외부 AI 서비스로 보내 분석하는 데 동의해요.</label><button class="primary" '+(ai?'':'disabled')+'>시간표 분석하기</button><p role="status">'+(ai?'':'AI 키가 연결되어 있어야 이미지를 읽을 수 있어요.')+'</p></form><form id="tableReview" hidden><p>시간과 요일을 확인하세요. 선택한 수업만 기존 시간표에 추가됩니다.</p><div id="scanRows"></div><p role="status"></p><button class="primary">선택한 수업 저장</button></form>')
  const token=dialogId,form=$('#scanTable'),file=form.querySelector('[type=file]'),pic=form.querySelector('img'),scan=form.querySelector('button'),status=form.querySelector('p'),review=$('#tableReview'),rows=$('#scanRows')
  const current=()=>modal.open&&dialogId===token
  let data=''
@@ -462,7 +462,7 @@ function historyHtml(){
  const next=sort(tasks.filter(t=>!t.done&&(!r.subject||t.course===r.subject)))[0]
  const q=suggestions(r)
  if(!list.length)return '<div class="welcome"><p class="guide-note">'+icon('book-open',15)+'과제를 대신 써 주지 않아요. 스스로 끝낼 수 있게 길잡이를 드려요.</p><b>'+(next?esc(next.title)+'부터 시작할까요?':'어떤 도움이 필요하세요?')+'</b><p>'+(next?esc(next.course)+' · '+esc(next.due)+' '+esc(next.time)+' 마감 · 예상 '+next.minutes+'분':'과제와 마감일을 함께 정리해 보세요.')+'</p><div class="line">'+q.map((v,i)=>btn('ask'+i,v,'chip')).join('')+'</div></div>'
- return (r.before?btn('olderChats','이전 메시지 40개 보기','muted olderChats'):'')+list.map(m=>m.who==='me'?'<p class="bubble">'+esc(m.text)+'</p>':'<div class="pre">'+(m.source?'<small class="tag">'+esc(m.source)+'</small>':'')+chatBody(m.text)+pdfLinks(m,r)+'</div>').join('')+(pending.has(r.id)?'<small role="status">답변을 준비하고 있어요…</small>':'')
+ return (r.before?btn('olderChats','이전 메시지 40개 보기','muted olderChats'):'')+list.map(m=>m.who==='me'?'<p class="bubble">'+esc(m.text)+'</p>':'<div class="pre">'+(m.source&&!['Gemini','로컬','기본 기능'].includes(m.source)?'<small class="tag">'+esc(m.source.replace('Gemini','AI'))+'</small>':'')+chatBody(m.text)+pdfLinks(m,r)+'</div>').join('')+(pending.has(r.id)?'<small role="status">답변을 준비하고 있어요…</small>':'')
 }
 function chat(){
  const r=room(),names=projectNames(),recent=recentRooms(r.subject)
@@ -474,7 +474,7 @@ function chat(){
  return '<section class="panel assistantBox"><div class="assistantGrid">'+side+'<div class="conversation"><div class="line assistantHead"><span class="assistantIcon">'+icon('sparkles',21)+'</span><h3>'+heading+'</h3></div>'+
  '<div class="talk"><div id="history" role="log" aria-live="polite">'+historyHtml()+'</div>'+
  '<div class="composer"><div id="pdfBar">'+pdfBar(r)+'</div><form id="question"><textarea rows="1" required maxlength="10000" aria-label="AI 비서에게 질문" placeholder="'+(r.subject?esc(r.subject)+'에 대해 물어보세요':'과제나 공부 계획을 물어보세요')+'"></textarea><button class="primary" aria-label="보내기">'+icon('send',18)+'</button></form>'+
- '<div class="line modeLine">'+(ai?'<small>AI 답변은 Gemini(Google)로 처리돼요. 질문, 최근 대화와 미완료 과제가 전송되니 개인정보는 넣지 마세요.</small>':'<small>Gemini 키가 없어 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣으면 AI가 답해요.</small>')+'<div class="spacer"></div>'+btn('chatclear','대화 지우기','muted')+'</div></div></div></div></div></section>'
+ '<div class="line modeLine">'+(ai?'<small>질문과 과제 정보는 답변을 위해 외부 AI 서비스로 전송돼요. 개인정보는 넣지 마세요.</small>':'<small>AI 키가 없어 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣으면 AI가 답해요.</small>')+'<div class="spacer"></div>'+btn('chatclear','대화 지우기','muted')+'</div></div></div></div></div></section>'
 }
 function refreshRoom(r){
  if(!$('#history')||room()!==r)return
@@ -520,7 +520,7 @@ function plan(list=tasks.filter(t=>!t.done&&gap(t.due)<3)){
  return sort(list).map((t,i)=>{n+=t.minutes;return (i+1)+'. '+t.title+' ('+durationText(t.minutes)+')\n'+t.due+' '+t.time+' 마감 · '+(taskNote(t)||'요구사항 확인 → 작업 → 제출 확인')}).join('\n\n')+(n?'\n\n예상 작업 시간 '+durationText(n):'예정된 작업이 없어요.')
 }
 function popup(title,content){dialogId++;modal.innerHTML='<div class="line"><h3>'+title+'</h3><div class="spacer"></div>'+btn('close',icon('x'),'','닫기')+'</div>'+content;if(!modal.open)modal.showModal()}
-function consent(){return '<p class="hint">'+(ai?'Gemini(Google)로 분석해요. 입력 내용과 파일이 전송되니 개인정보는 가려 주세요.':'Gemini 키가 없어 기본 분석만 해요. .env에 GEMINI_API_KEY를 넣으면 AI가 분석해요.')+'</p>'}
+function consent(){return '<p class="hint">'+(ai?'입력 내용과 파일은 분석을 위해 외부 AI 서비스로 전송돼요. 개인정보는 가려 주세요.':'AI 키가 없어 기본 분석만 해요. .env에 GEMINI_API_KEY를 넣으면 AI가 분석해요.')+'</p>'}
 function editor(t={},port=t.portfolio){
  const f=(k,l,v,type='text',attr='')=>'<label>'+l+'<input name="'+k+'" type="'+type+'" value="'+esc(v)+'" '+attr+' required></label>'
  popup(port?'포트폴리오 편집':t.id?'일정 수정':'일정 추가','<form id="editor">'+(!port&&!t.id?btn('notice',icon('file-text',17)+'공지에서 자동 입력','light'):'')+f('title','제목',t.title,'text','maxlength="180"')+(port?'':f('course','과목',t.course||course||'기타','text','list="courses" maxlength="100"')+'<datalist id="courses">'+courses().map(c=>'<option value="'+esc(c)+'">').join('')+'</datalist><div class="fields">'+f('due','마감일',t.due??(selected||today),'date')+f('time','마감 시간',t.time||'23:59','time')+'</div><div class="fields">'+f('minutes','예상 소요 시간 (분)',t.minutes||60,'number','min="5" max="1440"')+'<label class="agree"><input type="checkbox" name="important" '+(t.important?'checked':'')+'>중요 일정</label></div>')+'<label>'+(port?'내용':'메모 · 제출 조건')+'<textarea maxlength="24000" name="note" rows="'+(port?12:3)+'">'+esc(t.note)+'</textarea></label><div class="line">'+(t.id?btn('remove'+t.id,'삭제','danger'):'')+'<div class="spacer"></div><button class="primary">저장하기</button></div></form>')
@@ -572,7 +572,7 @@ function analyze(port=false,value='',lms=false){
  <p>프로젝트의 extension 폴더를 사용하거나 <a href="/api/eclass/extension.zip" download>확장 ZIP 다운로드</a> 후 압축을 푸세요.</p>
  <p>chrome://extensions → 개발자 모드 → 압축해제된 확장 프로그램 로드 → 해당 폴더 선택. 기존에 설치했다면 새로고침하세요.</p>
  <p>확장 아이콘에서 ‘로그인 후 자동 등록’을 켜고 E-Class를 다시 여세요. 표시된 링크를 통해 마감이 확인된 미제출 과제를 가져옵니다.</p></details>`:'')+
- '<form id="extract"><label>'+(port?'프로젝트 설명 또는 본인 역할':'공지 한 건')+'<textarea rows="6" placeholder="[웹 프로그래밍] 홈페이지 제작&#10;마감일 12월 24일 오후 6시&#10;ZIP 형식 제출">'+esc(value)+'</textarea></label><label>첨부파일 · 6MB 이하<input type="file" accept=".txt,.md,.py,.js,.pdf,.pptx,.docx,.jpg,.png,.jpeg,.webp"></label><small>TXT, MD, 코드, PDF(앞 25쪽), PPTX, DOCX · 이미지는 Gemini 필요</small>'+consent()+'<button class="primary">분석 후 확인하기</button><p id="error"></p></form>')
+ '<form id="extract"><label>'+(port?'프로젝트 설명 또는 본인 역할':'공지 한 건')+'<textarea rows="6" placeholder="[웹 프로그래밍] 홈페이지 제작&#10;마감일 12월 24일 오후 6시&#10;ZIP 형식 제출">'+esc(value)+'</textarea></label><label>첨부파일 · 6MB 이하<input type="file" accept=".txt,.md,.py,.js,.pdf,.pptx,.docx,.jpg,.png,.jpeg,.webp"></label><small>TXT, MD, 코드, PDF(앞 25쪽), PPTX, DOCX · 이미지는 AI 연결 필요</small>'+consent()+'<button class="primary">분석 후 확인하기</button><p id="error"></p></form>')
  const token=dialogId
  if(lms){
    $('#capture').onclick=captureTab
@@ -679,14 +679,14 @@ async function answer(s){
  const ruled=docs.length?'':(doForMe(s)?ruleAnswer(s,list,hit):explain?'':ruleAnswer(s,list,hit))
  if(ruled){
   reply=ruled;kind='rule'
-  let label='기본 기능'
+  let label=''
   if(useAI){
    const rel=(hit?[hit]:list.slice(0,5)).map(t=>({title:t.title,course:t.course,due:t.due,time:t.time,minutes:t.minutes,note:taskNote(t).slice(0,600)}))
    try{
     const v=await api('analyze','POST',{mode:'assist',ai:true,text:'질문: '+s+'\n\n계산 결과:\n'+ruled+'\n\n관련 과제:\n'+JSON.stringify(rel)})
-    if(typeof v.answer==='string'&&v.answer.trim()){reply=v.answer.trim();label='Gemini';question.gemini=true}
-    else label='기본 기능 · Gemini 연결 실패'
-   }catch(err){label='기본 기능 · Gemini 연결 실패'}
+    if(typeof v.answer==='string'&&v.answer.trim()){reply=v.answer.trim();label='';question.gemini=true}
+    else label='AI 연결 실패 · 기본 답변'
+   }catch(err){label='AI 연결 실패 · 기본 답변'}
   }
   pending.delete(r.id)
   chatLog.push({id:replyId,who:'ai',text:reply,sources,gemini:!!question.gemini,source:label,course,kind,from,at:Date.now()})
@@ -709,7 +709,7 @@ async function answer(s){
     return d&&{file:d.file,title:d.title,page:ref.page}
    }).filter(Boolean)
    if(!sources.length&&docs.length)sources=docs.map(d=>({file:d.file,title:d.title}))
-   if(typeof reply!=='string'||!reply.trim())throw Error('Gemini 답변이 비어 있어요. 다시 질문해 주세요.')
+   if(typeof reply!=='string'||!reply.trim())throw Error('AI 답변이 비어 있어요. 다시 질문해 주세요.')
    question.gemini=true
   }catch(err){
    chatLog.push({who:'ai',source:'요청 실패',text:err.message,course,from,at:Date.now()})
@@ -719,9 +719,9 @@ async function answer(s){
  }
  else if(/공강|빈 시간/.test(s))reply=freeWindows(2).map(d=>d.date+' '+d.day+' · '+(d.free.join(', ')||'공강 없음')).join('\n')
  else if(/오늘|계획|내일|이번 주|우선|과제|일정|마감/.test(s))reply=plan(list.filter(t=>s.includes('내일')?gap(t.due)===1:s.includes('오늘')?gap(t.due)<=0:s.includes('이번 주')?gap(t.due)<=6-(dt(today).getDay()+6)%7:true))
- else reply='Gemini 키가 없어 이 질문에는 답하기 어려워요.\n\n이런 건 지금 바로 답할 수 있어요.\n'+suggestions(r).map(x=>'· '+x).join('\n')
+ else reply='AI 키가 설정되지 않아 이 질문에는 답하기 어려워요.\n\n이런 건 지금 바로 답할 수 있어요.\n'+suggestions(r).map(x=>'· '+x).join('\n')
  }
- chatLog.push({id:replyId,who:'ai',text:reply,sources,gemini:!!question.gemini,source:question.gemini?'Gemini':'기본 기능',course,kind,from,at:Date.now()})
+ chatLog.push({id:replyId,who:'ai',text:reply,sources,gemini:!!question.gemini,source:'',course,kind,from,at:Date.now()})
  pending.delete(r.id)
  show()
  if(room()===r)await stream([...document.querySelectorAll('#history .pre')].pop())
@@ -790,7 +790,7 @@ document.addEventListener('click',async e=>{
   }
  }
  else if(a.startsWith('ask'))await ask(b.textContent)
- else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'Gemini 키 설정됨 · AI 비서와 공지 분석이 Gemini로 답해요.':'Gemini 키 없음 · 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣고 서버를 재시작하세요.')+'</p>'+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
+ else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'AI 연결됨 · AI 비서와 공지 분석에 AI를 사용해요.':'AI 키 없음 · 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣고 서버를 재시작하세요.')+'</p>'+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
  else if(a==='demo'||a==='seed'){await api('sample',a==='demo'?'DELETE':'POST');modal.close();course='';await load()}
  else if(a.startsWith('download')){let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['# '+t.title+'\n\n'+t.note],{type:'text/markdown'}));link.download=t.title+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)}
  }catch(err){toast(err.message)}
