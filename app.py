@@ -14,8 +14,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 root = Path(__file__).parent
 app = FastAPI()
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1","testserver"])
-key = os.getenv("GEMINI_API_KEY")
-model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+key = (os.getenv("GEMINI_API_KEY") or "").strip()
+model = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
 
 @app.middleware("http")
 async def restrict(request: Request, call_next):
@@ -189,11 +189,31 @@ def analyze(x:Input):
                        json={"contents":[{"parts":[{"text":prompt}]+([img] if img else [])}],
                              "generationConfig":{"responseMimeType":"application/json"}})
         res.raise_for_status()
-        out=json.loads(res.json()["candidates"][0]["content"]["parts"][0]["text"])
+        parts=res.json()["candidates"][0]["content"]["parts"]
+        out=json.loads("".join(p.get("text","") for p in parts if not p.get("thought")))
         if not isinstance(out,dict):
             raise ValueError()
         return out
-    except Exception:
-        raise HTTPException(502,"Gemini 응답을 받지 못했어요. 키와 모델을 확인하거나 로컬 분석을 이용하세요.")
+    except httpx.HTTPStatusError as err:
+        status=err.response.status_code
+        detail={
+            400:"요청 형식 또는 키를 확인하세요.",
+            401:"키 인증에 실패했어요.",
+            403:"프로젝트 권한과 API 키 사용 제한을 확인하세요.",
+            404:"설정한 모델을 찾을 수 없어요. GEMINI_MODEL을 확인하세요.",
+            429:"요청 한도 또는 할당량을 초과했어요. AI Studio 사용량을 확인하세요.",
+            503:"서비스가 일시적으로 혼잡해요. 잠시 후 다시 시도하세요."
+        }.get(status,"서비스 요청에 실패했어요.")
+        if "API_KEY_INVALID" in err.response.text:
+            detail="유효하지 않은 API 키입니다. 발급받은 키를 다시 설정하세요."
+        raise HTTPException(502,f"Gemini HTTP {status} · {detail}") from None
+    except httpx.TimeoutException:
+        raise HTTPException(504,"Gemini 응답 시간이 초과됐어요.") from None
+    except httpx.RequestError:
+        raise HTTPException(502,"Gemini에 연결하지 못했어요. 네트워크와 인증서 설정을 확인하세요.") from None
+    except UnicodeEncodeError:
+        raise HTTPException(400,"API 키에 잘못된 문자가 포함돼 있어요.") from None
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise HTTPException(502,"Gemini의 응답에서 분석 결과를 읽을 수 없어요.") from None
 
 app.mount("/",StaticFiles(directory=root/"web",html=True),name="web")
