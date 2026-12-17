@@ -209,3 +209,27 @@ article p{margin:8px 0 6px;color:var(--ink2)}
 select{width:100%;margin-top:6px;border:1px solid var(--line);background:#fff;border-radius:11px;padding:10px 12px;font:inherit}
 select:focus{border-color:var(--ink);outline:none}
 @media(max-width:600px){.tt{grid-template-columns:28px repeat(var(--days),minmax(0,1fr));column-gap:3px}.lec{padding:4px 5px}.lec b{font-size:11px}.lec small{display:none}.free{order:3}}
+
+/* E-Class 연동 */
+.lms{padding:16px;background:var(--accent-soft);border-radius:14px;margin:12px 0}
+.lms small{display:block;margin-top:10px}
+.lms p{margin:7px 0 12px}
+.lms canvas{width:100%;margin-top:12px;border-radius:8px;border:1px solid var(--line)}
+.class-connect a,.lesson a{color:var(--accent-ink);text-decoration:none;font-weight:600}
+.class-connect a:hover,.lesson a:hover{text-decoration:underline}
+.class-connect form{display:flex;gap:10px;margin-top:6px}
+.class-connect input{margin:0;min-width:0}
+.class-connect form button{white-space:nowrap}
+.class-connect .hint{color:var(--accent-ink);margin:12px 0}
+.library{margin-top:18px}
+.library .lesson{border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:22px 0 0;margin-top:22px}
+.library .lesson:first-child{border:0;margin:0;padding:0}
+.lesson-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:16px 0 8px}
+.lesson-grid summary{color:var(--ink);font-weight:550}
+.lesson-grid details{margin:10px 0}
+.lesson-grid details[open]{padding:12px;border-radius:10px;background:var(--line2)}
+.material{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--line2);border-radius:10px;margin-top:10px}
+.material span{font-size:11px;font-weight:800;color:var(--hot);padding:2px 6px;border:1px solid #ffd2c9;background:#fff3f0;border-radius:6px}
+.material a:last-child{margin-left:auto}
+.subjects{flex-shrink:0}
+@media(max-width:810px){.lesson-grid{grid-template-columns:1fr}.class-connect form{flex-direction:column}}

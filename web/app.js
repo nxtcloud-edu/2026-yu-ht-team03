@@ -10,7 +10,7 @@ let avail=0
 const dday=t=>t.done?'완료':gap(t.due)<0?'기한 지남':gap(t.due)===0?'D-Day':'D-'+gap(t.due)
 const tone=t=>t.done?'gray':gap(t.due)<=0?'red':gap(t.due)<3?'orange':''
 const fmt=m=>m<60?m+'분':(Math.round(m/6)/10)+'시간'
-const courses=()=>[...new Set([...tasks.map(t=>t.course),...lectures.map(l=>l.course)])]
+const courses=()=>[...new Set([...tasks.map(t=>t.course),...lectures.map(l=>l.course),...(library?.classes||[]).map(c=>c.name)])]
 const wd=s=>(dt(s).getDay()+6)%7,mins=h=>Number(h.slice(0,2))*60+Number(h.slice(3)),nowMin=()=>{const n=new Date();return n.getHours()*60+n.getMinutes()}
 const todayLectures=()=>lectures.filter(l=>l.day===wd(today)).sort((a,b)=>a.start.localeCompare(b.start))
 const color=c=>colors[Math.max(0,courses().indexOf(c))%colors.length]
@@ -26,14 +26,14 @@ async function load(){
  tasks=v.items.filter(t=>!t.portfolio);cards=v.items.filter(t=>t.portfolio).reverse();lectures=v.lectures||[]
  render()
 }
-const nav=['대시보드','내 일정','시간표','과제 관리','포트폴리오','AI 비서']
+const nav=['대시보드','내 일정','시간표','과제 관리','포트폴리오','AI 비서','E-Class']
 function render(){
  $('#side').innerHTML=btn('nav0','<span class="logo">'+icon('graduation-cap',26)+'</span>Campus <em>ON</em>','brand')+
- '<small>메뉴</small>'+nav.map((n,i)=>btn('nav'+i,icon(['layout-dashboard','calendar-days','book-open','list-checks','folder-open','sparkles'][i])+n,'nav '+(page===i?'active':''))).join('')+
+ '<small>메뉴</small>'+nav.map((n,i)=>btn('nav'+i,icon(['layout-dashboard','calendar-days','book-open','list-checks','folder-open','sparkles','cloud-download'][i])+n,'nav '+(page===i?'active':''))).join('')+
  '<hr><small>내 과목</small><div class="subjects">'+courses().map((c,i)=>btn('course'+i,'<i style="background:'+color(c)+'"></i>'+esc(c),'nav '+(course===c?'active':''))).join('')+'</div><footer>'+
- btn('lms',icon('cloud-download')+'E-Class 가져오기','nav')+btn('settings',icon('settings')+'설정','nav')+'</footer>'
+ btn('settings',icon('settings')+'설정','nav')+'</footer>'
  $('#top').innerHTML=btn('menu',icon('menu'),'mobile','메뉴')+'<div class="title"><small>'+Number(today.slice(5,7))+'월 '+Number(today.slice(8))+'일 '+day(today)+'요일</small><h1>'+nav[page]+'</h1></div><div class="spacer"></div>'+(page===0?btn('lms',icon('cloud-download',17)+'E-Class 가져오기','light'):'')+btn(page===4?'portfolio':page===2?'lecture':'new',icon('plus',18)+(page===4?'새 포트폴리오':page===2?'수업 추가':'일정 추가'),'primary')
- $('#view').innerHTML=[dashboard,calendarPage,timetable,allTasks,portfolio,chat][page]()
+ $('#view').innerHTML=[dashboard,calendarPage,timetable,allTasks,portfolio,chat,showLibrary][page]()
 }
 function sort(list){return [...list].sort((a,b)=>a.done-b.done||a.due.localeCompare(b.due)||b.important-a.important||a.time.localeCompare(b.time))}
 function rows(list){
@@ -119,7 +119,7 @@ function lectureEditor(l={}){
  }
 }
 function calendarPage(){return '<div class="grid">'+calendar()+'<section class="panel"><h3>'+(selected||today)+'</h3>'+rows(tasks.filter(t=>t.due===(selected||today)))+btn('new','이 날짜에 추가','light')+'</section></div>'}
-function allTasks(){return '<section class="panel"><div class="line"><h3>'+esc(course||'전체 과목')+'</h3><div class="spacer"></div>'+btn('notice','공지 분석','light')+'</div>'+rows(tasks.filter(t=>!course||t.course===course))+'</section>'}
+function allTasks(){return '<section class="panel"><div class="line"><h3>'+esc(course||'전체 과목')+'</h3><div class="spacer"></div>'+btn('notice','공지 분석','light')+'</div>'+rows(tasks.filter(t=>!course||t.course===course))+courseMaterials()+'</section>'}
 function portfolio(){return '<section class="panel"><h3>프로젝트 기록</h3><p>과제나 프로젝트 파일을 올려 포트폴리오 초안을 만들고 편집하세요.</p>'+btn('portfolio',icon('upload')+' 파일로 초안 만들기','primary')+cards.map(t=>'<article><h3>'+esc(t.title)+'</h3><p class="pre">'+esc(t.note)+'</p>'+btn('edit'+t.id,'편집','light')+btn('download'+t.id,'Markdown 저장','light')+'</article>').join('')+'</section>'}
 function chat(){return '<section class="panel"><h3>일정 도우미</h3><p>'+(ai?'Gemini 연결 설정됨':'로컬 모드 · 일정 조회, 계획 추천, 마감일 변경을 지원해요.')+'</p><div id="history"></div><form id="question"><input required maxlength="300" placeholder="예: 웹 프로그래밍 마감 내일로 미뤄줘"><button class="primary">전송</button></form>'+['오늘 할 일','이번 주 마감','과제 우선순위'].map((v,i)=>btn('ask'+i,v,'light')).join('')+consent()+'</section>'}
 function plan(list=tasks.filter(t=>!t.done&&gap(t.due)<3)){
@@ -137,10 +137,54 @@ function editor(t={},port=t.portfolio){
  modal.close();filter=0;if(port)page=4;await load();toast('저장했어요.')}catch(err){alert(err.message)}
  }
 }
+async function captureTab(){
+ const token=dialogId
+ let stream
+ const error=$('#error')
+ try{
+   if(!navigator.mediaDevices?.getDisplayMedia)throw Error('PC Chrome에서 열거나 이미지 파일을 첨부하세요.')
+   stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser'},audio:false,selfBrowserSurface:'exclude',monitorTypeSurfaces:'exclude'})
+   const track=stream.getVideoTracks()[0]
+   if(track.getSettings().displaySurface!=='browser')throw Error('창이나 전체 화면 대신 E-Class 탭을 선택하세요.')
+   const video=document.createElement('video')
+   video.muted=true
+   video.srcObject=stream
+   await video.play()
+   if(token!==dialogId||!modal.open)return
+   const canvas=document.createElement('canvas')
+   const scale=Math.min(1,2000/video.videoWidth,1600/video.videoHeight)
+   canvas.width=video.videoWidth*scale
+   canvas.height=video.videoHeight*scale
+   canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height)
+   track.stop()
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.91))
+   if(!blob||!blob.size)throw Error('화면이 비어 있어요. 다시 시도하세요.')
+   if(token!==dialogId||!modal.open)return
+   const transfer=new DataTransfer()
+   transfer.items.add(new File([blob],'eclass.jpg',{type:'image/jpeg'}))
+   $('#extract input[type=file]').files=transfer.files
+   $('#preview').replaceChildren(canvas)
+   error.textContent=''
+ }catch(err){error.textContent=err.name==='NotAllowedError'?'탭 공유를 취소했어요.':err.message}
+ finally{stream?.getTracks().forEach(t=>t.stop())}
+}
 function analyze(port=false,value='',lms=false){
- popup(port?'포트폴리오 만들기':lms?'E-Class 가져오기':'공지 AI 분석',(lms?'<p><a target="_blank" href="https://eclass.yeonsung.ac.kr/" rel="noopener">연성대 E-Class 열기 ↗</a></p><p>공지 한 건을 복사해 붙여넣거나, Chrome 확장 프로그램에서 선택한 내용을 가져오세요.</p><details><summary>확장 프로그램 설치 방법</summary>chrome://extensions 에서 개발자 모드를 켜고 ‘압축해제된 확장 프로그램을 로드합니다’를 눌러 프로젝트의 extension 폴더를 선택하세요. E-Class에서 공지 본문을 선택한 뒤 확장 아이콘을 누르세요.</details>':'')+
+ popup(port?'포트폴리오 만들기':lms?'E-Class 가져오기':'공지 AI 분석',(lms?`
+ <p><a target="_blank" href="https://eclass.yeonsung.ac.kr/" rel="noopener">연성대 E-Class 열기 ↗</a></p>
+ <div class="lms"><b>설치 없이 과제 한 건 읽기</b>
+ <p>로그인 후 과제명과 마감이 보이는 탭을 선택하세요. 한 장만 캡처하고 공유를 종료해요.</p>
+ <button type="button" id="capture" class="primary">E-Class 화면 읽기</button>
+ <div id="preview"></div><small>개인정보가 없는지 확인하세요. 아래에서 Gemini 사용을 선택하고 분석할 때만 이미지가 전송됩니다.</small></div>
+ <details><summary>로그인 후 자동 등록 · Chrome 확장 설치</summary>
+ <p>프로젝트의 extension 폴더를 사용하거나 <a href="/api/eclass/extension.zip" download>확장 ZIP 다운로드</a> 후 압축을 푸세요.</p>
+ <p>chrome://extensions → 개발자 모드 → 압축해제된 확장 프로그램 로드 → 해당 폴더 선택. 기존에 설치했다면 새로고침하세요.</p>
+ <p>확장 아이콘에서 ‘로그인 후 자동 등록’을 켜고 E-Class를 다시 여세요. 표시된 링크를 통해 마감이 확인된 미제출 과제를 가져옵니다.</p></details>`:'')+
  '<form id="extract"><label>'+(port?'프로젝트 설명 또는 본인 역할':'공지 한 건')+'<textarea rows="6" placeholder="[웹 프로그래밍] 홈페이지 제작&#10;마감일 12월 24일 오후 6시&#10;ZIP 형식 제출">'+esc(value)+'</textarea></label><label>첨부파일 · 6MB 이하<input type="file" accept=".txt,.md,.py,.js,.pdf,.pptx,.docx,.jpg,.png,.jpeg,.webp"></label><small>TXT, MD, 코드, PDF(앞 25쪽), PPTX, DOCX · 이미지는 Gemini 필요</small>'+consent()+'<button class="primary">분석 후 확인하기</button><p id="error"></p></form>')
  const token=dialogId
+ if(lms){
+   $('#capture').onclick=captureTab
+   $('#extract input[type=file]').onchange=()=>$('#preview').replaceChildren()
+ }
  $('#extract').onsubmit=async e=>{
  e.preventDefault();const f=e.target,button=f.querySelector('button'),file=f.querySelector('[type=file]').files[0]
  button.disabled=true;button.textContent='분석 중…'
@@ -193,7 +237,9 @@ document.addEventListener('click',async e=>{
  else if(a.startsWith('remove')&&confirm('삭제할까요?')){await api('items/'+id,'DELETE');modal.close();await load()}
  else if(a==='close')modal.close()
  else if(a==='new')editor()
- else if(a==='notice'||a==='portfolio'||a==='lms')analyze(a==='portfolio','',a==='lms')
+ else if(a==='lms'){page=6;selected=course='';render()}
+ else if(a==='notice'||a==='portfolio'||a==='realLms')analyze(a==='portfolio','',a==='realLms')
+ else if(a==='unlink'){localStorage.removeItem('demo-class-connected');render();toast('자동 연동을 해제했어요. 저장된 자료와 일정은 유지됩니다.')}
  else if(a==='plan')popup('오늘의 추천 계획','<p>마감일이 빠른 순으로, 같은 날짜에는 중요 일정을 먼저 배치했어요.</p><p class="pre">'+esc(plan())+'</p>')
  else if(a.startsWith('ask'))await ask(b.textContent)
  else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'Gemini 키 설정됨 · 분석 시 전송 여부 선택':'로컬 모드 · Gemini를 사용하려면 서버에 GEMINI_API_KEY 환경 변수를 설정하고 재시작하세요.')+'</p>'+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
@@ -204,7 +250,19 @@ document.addEventListener('click',async e=>{
 async function init(){
  const hash=location.hash
  if(hash.startsWith('#eclass='))history.replaceState(null,'','/')
+ if(hash==='#demo-connect'){page=6;history.replaceState(null,'','/')}
  await load()
+ await startLibrary().catch(()=>toast('이 브라우저의 자료 저장 권한을 확인하세요.'))
  if(hash.startsWith('#eclass='))analyze(false,decodeURIComponent(hash.slice(8)),true)
 }
 init().catch(err=>toast(err.message))
+window.addEventListener('focus',async()=>{
+ if(!today||modal.open||page>3)return
+ try{
+   const v=await api('items')
+   if(!modal.open&&page<=3&&v.items.some(t=>t.eclass_id&&!tasks.some(old=>old.id===t.id))){
+     await load()
+     toast('E-Class에서 가져온 과제를 반영했어요.')
+   }
+ }catch{}
+})
