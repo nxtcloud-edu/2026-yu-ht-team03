@@ -2,11 +2,17 @@ const $=s=>document.querySelector(s), modal=$('#modal')
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const icon=(n,w=19)=>'<svg width="'+w+'" height="'+w+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[n].map(([tag,a])=>'<'+tag+' '+Object.entries(a).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')+'</svg>'
 const btn=(a,label,cls='',hint='')=>'<button type="button" data-act="'+a+'" class="'+cls+'" '+(hint?'aria-label="'+hint+'" title="'+hint+'"':'')+'>'+label+'</button>'
-let tasks=[],cards=[],today,ai,page=0,filter=0,month,selected='',course='',timer,dialogId=0
+let tasks=[],cards=[],lectures=[],today,ai,page=0,filter=0,month,selected='',course='',timer,dialogId=0
 const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),dt=s=>new Date(s+'T00:00:00'),plus=(s,n)=>{let d=dt(s);d.setDate(d.getDate()+n);return iso(d)}
 const gap=s=>Math.round((dt(s)-dt(today))/86400000),day=s=>['일','월','화','수','목','금','토'][dt(s).getDay()]
-const colors=['#7963ed','#339acb','#eb9251','#27ae90','#de709f','#5674d9']
-const courses=()=>[...new Set(tasks.map(t=>t.course))]
+const colors=['#2563eb','#e8590c','#12a150','#9333ea','#c99a06','#0891b2']
+let avail=0
+const dday=t=>t.done?'완료':gap(t.due)<0?'기한 지남':gap(t.due)===0?'D-Day':'D-'+gap(t.due)
+const tone=t=>t.done?'gray':gap(t.due)<=0?'red':gap(t.due)<3?'orange':''
+const fmt=m=>m<60?m+'분':(Math.round(m/6)/10)+'시간'
+const courses=()=>[...new Set([...tasks.map(t=>t.course),...lectures.map(l=>l.course)])]
+const wd=s=>(dt(s).getDay()+6)%7,mins=h=>Number(h.slice(0,2))*60+Number(h.slice(3)),nowMin=()=>{const n=new Date();return n.getHours()*60+n.getMinutes()}
+const todayLectures=()=>lectures.filter(l=>l.day===wd(today)).sort((a,b)=>a.start.localeCompare(b.start))
 const color=c=>colors[Math.max(0,courses().indexOf(c))%colors.length]
 function toast(s){$('#toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',3500)}
 async function api(url,method='GET',data){
@@ -17,31 +23,63 @@ async function api(url,method='GET',data){
 }
 async function load(){
  const v=await api('items');today=v.today;ai=v.ai;month??=dt(today)
- tasks=v.items.filter(t=>!t.portfolio);cards=v.items.filter(t=>t.portfolio).reverse()
+ tasks=v.items.filter(t=>!t.portfolio);cards=v.items.filter(t=>t.portfolio).reverse();lectures=v.lectures||[]
  render()
 }
-const nav=['대시보드','내 일정','과제 관리','포트폴리오','AI 비서']
+const nav=['대시보드','내 일정','시간표','과제 관리','포트폴리오','AI 비서']
 function render(){
  $('#side').innerHTML=btn('nav0','<span class="logo">'+icon('graduation-cap',26)+'</span>Campus <em>ON</em>','brand')+
- '<small>메뉴</small>'+nav.map((n,i)=>btn('nav'+i,icon(['layout-dashboard','calendar-days','list-checks','folder-open','sparkles'][i])+n,'nav '+(page===i?'active':''))).join('')+
+ '<small>메뉴</small>'+nav.map((n,i)=>btn('nav'+i,icon(['layout-dashboard','calendar-days','book-open','list-checks','folder-open','sparkles'][i])+n,'nav '+(page===i?'active':''))).join('')+
  '<hr><small>내 과목</small><div class="subjects">'+courses().map((c,i)=>btn('course'+i,'<i style="background:'+color(c)+'"></i>'+esc(c),'nav '+(course===c?'active':''))).join('')+'</div><footer>'+
  btn('lms',icon('cloud-download')+'E-Class 가져오기','nav')+btn('settings',icon('settings')+'설정','nav')+'</footer>'
- $('#top').innerHTML=btn('menu',icon('menu'),'mobile','메뉴')+'<h1>'+nav[page]+'</h1><div class="spacer"></div><span class="date">'+icon('calendar-days',17)+today.replace('-','년 ').replace('-','월 ')+'일 ('+day(today)+')</span>'+btn(page===3?'portfolio':'new',icon('plus',18)+(page===3?'새 포트폴리오':'일정 추가'),'primary')
- $('#view').innerHTML=[dashboard,calendarPage,allTasks,portfolio,chat][page]()
+ $('#top').innerHTML=btn('menu',icon('menu'),'mobile','메뉴')+'<div class="title"><small>'+Number(today.slice(5,7))+'월 '+Number(today.slice(8))+'일 '+day(today)+'요일</small><h1>'+nav[page]+'</h1></div><div class="spacer"></div>'+(page===0?btn('lms',icon('cloud-download',17)+'E-Class 가져오기','light'):'')+btn(page===4?'portfolio':page===2?'lecture':'new',icon('plus',18)+(page===4?'새 포트폴리오':page===2?'수업 추가':'일정 추가'),'primary')
+ $('#view').innerHTML=[dashboard,calendarPage,timetable,allTasks,portfolio,chat][page]()
 }
 function sort(list){return [...list].sort((a,b)=>a.done-b.done||a.due.localeCompare(b.due)||b.important-a.important||a.time.localeCompare(b.time))}
 function rows(list){
- return sort(list).map(t=>'<div class="row '+(t.done?'done':'')+'">'+btn('done'+t.id,t.done?icon('check',15):'','box',t.done?'완료 취소':'완료하기')+
- btn('edit'+t.id,'<span class="details"><b>'+esc(t.title)+'</b><span><label style="color:'+color(t.course)+'">'+esc(t.course)+'</label> · '+icon('clock-3',13)+t.time+' · '+t.minutes+'분</span></span><span class="badge '+(t.done?'gray':gap(t.due)<=0?'red':gap(t.due)<3?'orange':'')+'">'+(t.done?'완료':gap(t.due)<0?'기한 지남':gap(t.due)===0?'D-Day':'D-'+gap(t.due))+'</span>','rowbtn')+'</div>').join('')||'<div class="empty">해당하는 일정이 없어요.</div>'
+ return sort(list).map(t=>'<div class="row '+(t.done?'done':'')+'" style="--c:'+color(t.course)+'">'+btn('done'+t.id,t.done?icon('check',15):'','box',t.done?'완료 취소':'완료하기')+
+ btn('edit'+t.id,'<span class="details"><b>'+esc(t.title)+'</b><span class="meta"><label>'+esc(t.course)+'</label>'+icon('clock-3',13)+t.due.slice(5).replace('-','/')+' '+t.time+' · '+t.minutes+'분'+(t.important?' · <span class="imp">중요</span>':'')+'</span></span><span class="badge '+tone(t)+'">'+dday(t)+'</span>','rowbtn')+'</div>').join('')||'<div class="empty">해당하는 일정이 없어요.</div>'
+}
+function pick(m){
+ const p=sort(tasks.filter(t=>!t.done))
+ return (m&&p.find(t=>t.minutes<=m&&gap(t.due)<=3))||p[0]
+}
+function why(t,m,auto){
+ const g=gap(t.due)
+ let s=g<0?'기한이 '+(-g)+'일 지났어요. 가장 먼저 정리하세요.':g===0?'오늘 '+t.time+' 마감이에요. 지금 시작해야 해요.':g===1?'내일 '+t.time+' 마감이라 오늘 끝내 두면 여유가 생겨요.':t.important?'중요 표시된 과제 중 마감이 가장 가까워요.':'남은 과제 중 마감이 가장 먼저 다가와요.'
+ const span=auto?'다음 수업 전 '+fmt(m):fmt(m)
+ if(m)s+=t.minutes<=m?' '+span+' 안에 끝낼 수 있어요.':' '+span+' 동안 일부를 먼저 진행해 두세요.'
+ return s
+}
+function schedule(){
+ const n=nowMin(),tl=todayLectures(),cur=tl.find(l=>mins(l.start)<=n&&n<mins(l.end)),next=tl.find(l=>mins(l.start)>n)
+ const free=!cur&&next?mins(next.start)-n:0
+ const text=cur?'지금 '+cur.course+' 수업 중 · '+cur.end+' 종료':next?'다음 수업 '+next.course+' '+next.start+(next.room?' · '+next.room:'')+' · '+fmt(free)+' 남음':tl.length?'오늘 수업이 모두 끝났어요':''
+ return {free,text}
+}
+function now(){
+ const sc=schedule(),auto=!avail&&sc.free>=15,m=avail||(auto?sc.free:0)
+ const t=pick(m),p=tasks.filter(t=>!t.done)
+ const left=p.filter(t=>gap(t.due)<=0).length,late=p.filter(t=>gap(t.due)<0).length,week=p.filter(t=>gap(t.due)<=6).reduce((n,t)=>n+t.minutes,0)
+ const stat=(v,l,alert)=>'<div class="stat'+(alert?' alert':'')+'"><span>'+l+'</span><b>'+v+'</b></div>'
+ return '<section class="now"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span>'+(sc.text?'<span class="free">'+icon('book-open',14)+esc(sc.text)+'</span>':'')+'<div class="chips"><small>남은 시간</small>'+[30,60,120].map(m=>btn('avail'+m,fmt(m),avail===m?'on':'')).join('')+'</div></div>'+
+ (t?'<h2>'+esc(t.title)+'</h2><div class="now-meta"><span class="dot" style="background:'+color(t.course)+'"></span>'+esc(t.course)+' · '+dday(t)+' · '+t.due.slice(5).replace('-','/')+' '+t.time+' 마감 · 예상 '+t.minutes+'분</div><p class="why">'+esc(why(t,m,auto))+'</p><div class="now-act">'+btn('done'+t.id,icon('check',17)+'완료했어요','accent')+btn('edit'+t.id,'자세히 보기','ghost')+btn('plan','오늘 계획 전체 '+icon('arrow-right',15),'ghost')+'</div>'
+ :'<h2>남은 할 일이 없어요</h2><p class="why">공지를 붙여넣으면 마감과 중요도를 읽어 다음 할 일을 골라 드려요.</p><div class="now-act">'+btn('notice',icon('sparkles',17)+'공지 AI 분석','accent')+btn('lms',icon('cloud-download',17)+'E-Class 가져오기','ghost')+'</div>')+
+ '</div><div class="now-stats">'+stat(left,'오늘까지 할 일',left)+stat(fmt(week),'7일 내 작업량')+stat(late,'기한 지남',late)+'</div></section>'
+}
+function week(){
+ const p=tasks.filter(t=>!t.done),days=[...Array(7)].map((_,i)=>{const s=plus(today,i);return [s,p.filter(t=>i?t.due===s:t.due<=s).reduce((n,t)=>n+t.minutes,0)]}),max=Math.max(240,...days.map(d=>d[1]))
+ return '<section class="panel week"><div class="line"><h3>이번 주 작업량</h3><small>마감일 기준 · 하루 3시간을 넘으면 빨간색</small></div><div class="bars">'+
+ days.map(([s,m],i)=>btn('day'+s,'<span class="amt">'+(m?fmt(m):'–')+'</span><span class="bar"><i style="height:'+(m?Math.max(6,m/max*100):0)+'%"></i></span><b>'+(i?day(s):'오늘')+'</b><small>'+Number(s.slice(8))+'일</small>','col'+(m>180?' over':'')+(i?'':' today'),s+' 작업 '+fmt(m))).join('')+'</div></section>'
 }
 function dashboard(){
  const list=tasks.filter(t=>gap(t.due)<3&&(!t.done||gap(t.due)>=0)),n=list.filter(t=>t.done).length,pct=Math.round(100*n/(list.length||1))
  const pending=sort(tasks.filter(t=>!t.done))
  const l=filter===1?list.filter(t=>!t.done):filter===2?list.filter(t=>t.done):list
- return '<section class="hero"><div class="eyebrow">'+icon('sparkles',17)+' CAMPUS ON · AI 플래너</div><h2>오늘은 <em>'+(list.length-n)+'개의 할 일</em>이 있어요</h2><p>'+(pending.length?'먼저 <strong>'+esc(pending[0].title)+'</strong>부터 시작해 볼까요?':'공지를 등록하면 우선순위에 맞춰 계획을 세워 드려요.')+'</p>'+btn('notice',icon('sparkles',17)+'공지 AI 분석','primary')+btn('plan','오늘의 계획 '+icon('arrow-right',16),'light')+'</section>'+
- '<div class="grid"><div><section class="panel"><div class="line"><h3>오늘의 할 일</h3><span class="count">'+n+' / '+list.length+'</span><div class="spacer"></div>'+btn('nav2','전체 보기 '+icon('chevron-right',15),'muted')+'</div><div class="progress"><div style="width:'+pct+'%"></div></div>'+
- '<div class="tabs">'+['전체','진행 중','완료'].map((v,i)=>btn('tab'+i,v,filter===i?'chosen':'')).join('')+'</div>'+rows(l)+'<p class="hint">오늘부터 모레까지 마감인 일정과 기한을 넘긴 할 일을 표시해요.</p></section></div><div>'+calendar()+
- '<section class="panel upcoming"><div class="line"><h3>다가오는 마감</h3></div>'+pending.slice(0,3).map(t=>btn('edit'+t.id,'<span class="stamp">'+t.due.slice(5).replace('-','/')+'</span><strong>'+esc(t.title)+'</strong>','next')).join('')+(pending.length?'':'예정된 마감이 없어요.')+'</section></div></div>'+
+ return now()+week()+
+ '<div class="grid"><section class="panel"><div class="line"><h3>마감 임박</h3><span class="count">'+n+' / '+list.length+'</span><div class="spacer"></div>'+btn('nav3','전체 보기 '+icon('chevron-right',15),'muted')+'</div><div class="progress"><div style="width:'+pct+'%"></div></div>'+
+ '<div class="tabs">'+['전체','진행 중','완료'].map((v,i)=>btn('tab'+i,v,filter===i?'chosen':'')).join('')+'</div>'+rows(l)+'<p class="hint">오늘부터 모레까지 마감인 일정과 기한을 넘긴 할 일을 표시해요.</p></section><div class="stack">'+todayClasses()+calendar()+
+ '<section class="panel upcoming"><h3>다가오는 마감</h3>'+pending.slice(0,4).map(t=>btn('edit'+t.id,'<span class="stamp">'+t.due.slice(5).replace('-','/')+'</span><strong>'+esc(t.title)+'</strong>','next')).join('')+(pending.length?'':'<p>예정된 마감이 없어요.</p>')+'</section></div></div>'+
  (tasks.some(t=>t.demo)?'<p class="hint">예시 일정이 포함되어 있습니다. 설정에서 예시만 삭제할 수 있어요.</p>':'')
 }
 function calendar(){
@@ -52,6 +90,33 @@ function calendar(){
  cells+=btn('day'+s,'<span>'+d.getDate()+'</span><div>'+list.slice(0,3).map(t=>'<i style="background:'+color(t.course)+'"></i>').join('')+'</div>',(s===(selected||today)?'picked ':'')+(m!==d.getMonth()?'fade':''),s)
  }
  return '<section class="panel calendar"><div class="line"><h3>'+y+'년 '+(m+1)+'월</h3><div class="spacer"></div>'+btn('prev',icon('chevron-left',17),'','이전 달')+btn('next',icon('chevron-right',17),'','다음 달')+'</div><div class="days">'+cells+'</div></section>'
+}
+function todayClasses(){
+ const n=nowMin(),list=todayLectures()
+ return '<section class="panel classes"><div class="line"><h3>오늘 수업</h3><div class="spacer"></div>'+btn('nav2','시간표 '+icon('chevron-right',15),'muted')+'</div>'+
+ (list.map(l=>{const st=mins(l.end)<=n?'past':mins(l.start)<=n?'live':'';return '<button type="button" data-act="lec'+l.id+'" class="cls '+st+'" style="--c:'+color(l.course)+'"><span class="time">'+l.start+'<small>'+l.end+'</small></span><span class="info"><b>'+esc(l.course)+'</b><small>'+esc(l.room)+(st==='live'?' · 수업 중':st==='past'?' · 끝남':'')+'</small></span></button>'}).join('')||'<p>오늘은 수업이 없어요.</p>')+'</section>'
+}
+function timetable(){
+ const days=lectures.some(l=>l.day>4)?7:5,from=Math.min(9,...lectures.map(l=>Math.floor(mins(l.start)/60))),to=Math.max(18,...lectures.map(l=>Math.ceil(mins(l.end)/60))),H=54,td=wd(today),n=nowMin()
+ const y=v=>(v-from*60)/60*H
+ let html='<div class="tt" style="--days:'+days+';--h:'+H+'px"><div></div>'+[...'월화수목금토일'].slice(0,days).map((d,i)=>'<b class="'+(i===td?'today':'')+'">'+d+'</b>').join('')+
+ '<div class="hours">'+[...Array(to-from)].map((_,i)=>'<span>'+(from+i)+'</span>').join('')+'</div>'
+ for(let d=0;d<days;d++){
+ html+='<div class="tcol'+(d===td?' today':'')+'" style="height:'+(to-from)*H+'px">'+lectures.filter(l=>l.day===d).map(l=>'<button type="button" data-act="lec'+l.id+'" class="lec" style="top:'+y(mins(l.start))+'px;height:'+(y(mins(l.end))-y(mins(l.start)))+'px;--c:'+color(l.course)+'"><b>'+esc(l.course)+'</b><small>'+l.start+'–'+l.end+'</small>'+(l.room?'<small>'+esc(l.room)+'</small>':'')+'</button>').join('')+
+ (d===td&&n>=from*60&&n<to*60?'<i class="nowline" style="top:'+y(n)+'px"></i>':'')+'</div>'
+ }
+ return '<section class="panel"><div class="line"><h3>이번 학기 시간표</h3><small>수업 블록을 누르면 수정할 수 있어요</small></div>'+(lectures.length?'':'<p>아직 등록된 수업이 없어요. 오른쪽 위 수업 추가로 시간표를 만들어 보세요. 시간표가 있으면 다음 수업 전 빈 시간에 맞춰 할 일을 추천해 드려요.</p>')+html+'</div></section>'
+}
+function lectureEditor(l={}){
+ popup(l.id?'수업 수정':'수업 추가','<form id="lecform"><label>과목<input name="course" list="courses" maxlength="100" required value="'+esc(l.course)+'"></label><datalist id="courses">'+courses().map(c=>'<option value="'+esc(c)+'">').join('')+'</datalist>'+
+ '<label>요일<select name="day">'+[...'월화수목금토일'].map((d,i)=>'<option value="'+i+'"'+((l.day??Math.min(wd(today),4))===i?' selected':'')+'>'+d+'요일</option>').join('')+'</select></label>'+
+ '<div class="fields"><label>시작<input name="start" type="time" required value="'+(l.start||'09:00')+'"></label><label>종료<input name="end" type="time" required value="'+(l.end||'10:50')+'"></label></div>'+
+ '<label>강의실<input name="room" maxlength="60" placeholder="예: 공학관 301" value="'+esc(l.room)+'"></label><div class="line">'+(l.id?btn('lecdel'+l.id,'삭제','danger'):'')+'<div class="spacer"></div><button class="primary">저장하기</button></div></form>')
+ $('#lecform').onsubmit=async e=>{
+ e.preventDefault();const d=Object.fromEntries(new FormData(e.target))
+ if(d.end<=d.start){alert('종료 시간은 시작 시간보다 늦어야 해요.');return}
+ try{await api('lectures'+(l.id?'/'+l.id:''),l.id?'PUT':'POST',{...d,course:d.course.trim(),day:+d.day,demo:false});modal.close();await load();toast('시간표에 저장했어요.')}catch(err){alert(err.message)}
+ }
 }
 function calendarPage(){return '<div class="grid">'+calendar()+'<section class="panel"><h3>'+(selected||today)+'</h3>'+rows(tasks.filter(t=>t.due===(selected||today)))+btn('new','이 날짜에 추가','light')+'</section></div>'}
 function allTasks(){return '<section class="panel"><div class="line"><h3>'+esc(course||'전체 과목')+'</h3><div class="spacer"></div>'+btn('notice','공지 분석','light')+'</div>'+rows(tasks.filter(t=>!course||t.course===course))+'</section>'}
@@ -69,7 +134,7 @@ function editor(t={},port=t.portfolio){
  $('#editor').onsubmit=async e=>{
  e.preventDefault();let data=Object.fromEntries(new FormData(e.target));if(!data.title.trim())return
  try{await api('items'+(t.id?'/'+t.id:''),t.id?'PUT':'POST',{...t,...data,due:port?today:data.due,portfolio:!!port,important:!!data.important,minutes:+data.minutes||60,demo:false})
- modal.close();filter=0;if(port)page=3;await load();toast('저장했어요.')}catch(err){alert(err.message)}
+ modal.close();filter=0;if(port)page=4;await load();toast('저장했어요.')}catch(err){alert(err.message)}
  }
 }
 function analyze(port=false,value='',lms=false){
@@ -115,10 +180,14 @@ document.addEventListener('click',async e=>{
  try{
  if(a==='menu')$('#side').classList.toggle('show')
  else if(a.startsWith('nav')){page=id;selected=course='';month=dt(today);filter=0;render()}
- else if(a.startsWith('course')){course=courses()[id];page=2;render()}
+ else if(a.startsWith('course')){course=courses()[id];page=3;render()}
+ else if(a==='lecture')lectureEditor()
+ else if(a.startsWith('lecdel')&&confirm('이 수업을 시간표에서 삭제할까요?')){await api('lectures/'+id,'DELETE');modal.close();await load()}
+ else if(a.startsWith('lec')&&!a.startsWith('lecdel'))lectureEditor(lectures.find(l=>l.id===id))
  else if(a.startsWith('day')){page=1;selected=a.slice(3);month=dt(selected);render()}
  else if(a==='prev'||a==='next'){month=new Date(month.getFullYear(),month.getMonth()+(a==='prev'?-1:1),1);render()}
  else if(a.startsWith('tab')){filter=id;render()}
+ else if(a.startsWith('avail')){avail=avail===id?0:id;render()}
  else if(a.startsWith('done')){await api('items/'+id,'PUT',{...t,done:!t.done});await load()}
  else if(a.startsWith('edit'))editor(t)
  else if(a.startsWith('remove')&&confirm('삭제할까요?')){await api('items/'+id,'DELETE');modal.close();await load()}

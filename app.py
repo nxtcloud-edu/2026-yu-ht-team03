@@ -29,6 +29,7 @@ def db():
     try:
         with con:
             con.execute("CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)")
+            con.execute("CREATE TABLE IF NOT EXISTS lectures(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)")
             yield con
     finally:
         con.close()
@@ -45,11 +46,46 @@ class Item(BaseModel):
     portfolio: bool = False
     demo: bool = False
 
+HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+class Lecture(BaseModel):
+    course: str = Field(min_length=1,max_length=100)
+    day: int = Field(ge=0,le=6)
+    start: str = Field(pattern=HHMM)
+    end: str = Field(pattern=HHMM)
+    room: str = Field(default="",max_length=60)
+    demo: bool = False
+
 @app.get("/api/items")
 def items():
     with db() as c:
         rows = [dict(json.loads(b), id=i) for i,b in c.execute("SELECT * FROM items")]
-    return {"items": rows,"ai":bool(key),"today":date.today()}
+        lectures = [dict(json.loads(b), id=i) for i,b in c.execute("SELECT * FROM lectures")]
+    return {"items": rows,"lectures":lectures,"ai":bool(key),"today":date.today()}
+
+def check(lec):
+    if lec.end <= lec.start:
+        raise HTTPException(400,"종료 시간은 시작 시간보다 늦어야 합니다.")
+    return lec.model_dump_json()
+
+@app.post("/api/lectures")
+def add_lecture(lec:Lecture):
+    with db() as c:
+        i=c.execute("INSERT INTO lectures(body) VALUES (?)",(check(lec),)).lastrowid
+    return {"id":i}
+
+@app.put("/api/lectures/{i}")
+def edit_lecture(i:int,lec:Lecture):
+    with db() as c:
+        if not c.execute("UPDATE lectures SET body=? WHERE id=?",(check(lec),i)).rowcount:
+            raise HTTPException(404,"수업이 없습니다.")
+    return {"id":i}
+
+@app.delete("/api/lectures/{i}")
+def remove_lecture(i:int):
+    with db() as c:
+        c.execute("DELETE FROM lectures WHERE id=?",(i,))
+    return {}
 
 @app.post("/api/items")
 def add(item:Item):
@@ -79,17 +115,25 @@ def sample():
           ("UX 디자인","사용자 인터뷰 질문 작성",0,"12:00",30,False),
           ("자료구조","이진 트리 연습 문제",4,"18:00",60,False),
           ("웹 프로그래밍","기말 프로젝트 발표",6,"10:00",90,True)]
+    classes=[("웹 프로그래밍",0,"09:00","11:50","공학관 301"),("자료구조",1,"09:00","10:50","공학관 204"),
+             ("데이터베이스",1,"13:00","15:50","공학관 402"),("캡스톤 디자인",2,"10:00","12:50","창의관 105"),
+             ("컴퓨터 네트워크",3,"13:00","14:50","공학관 303"),("데이터베이스",3,"16:00","17:50","공학관 402"),
+             ("UX 디자인",4,"09:00","10:50","디자인관 210")]
     with db() as c:
         if not c.execute("SELECT 1 FROM items").fetchone():
             for j,(course,title,d,h,m,p) in enumerate(data):
                 obj=Item(title=title,course=course,due=date.today()+timedelta(days=d),time=h,minutes=m,important=p,done=j==4,demo=True)
                 c.execute("INSERT INTO items(body) VALUES (?)",(obj.model_dump_json(),))
+        if not c.execute("SELECT 1 FROM lectures").fetchone():
+            for course,d,s,e,room in classes:
+                c.execute("INSERT INTO lectures(body) VALUES (?)",(Lecture(course=course,day=d,start=s,end=e,room=room,demo=True).model_dump_json(),))
     return {}
 
 @app.delete("/api/sample")
 def clear():
     with db() as c:
         c.execute("DELETE FROM items WHERE json_extract(body,'$.demo')=1")
+        c.execute("DELETE FROM lectures WHERE json_extract(body,'$.demo')=1")
     return {}
 
 class Input(BaseModel):
