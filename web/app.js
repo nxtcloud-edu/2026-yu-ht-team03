@@ -226,7 +226,7 @@ function tagOf(s){const t=tasks.find(t=>s.includes(t.title));return t?t.course:c
 function historyHtml(){
  const list=chatLog.filter(m=>chatCourse?m.course===chatCourse:m.from!=='course')
  return '<p class="pre">'+(chatCourse?esc(chatCourse)+' 과목 대화만 모아 보고 있어요.\n이 과목에 대해 물어보면 이 과목 과제만 보고 답해요.':'안녕하세요. 등록된 일정과 과제를 보고 계획을 도와드릴게요.\n오른쪽 예시를 누르거나 직접 물어보세요.')+'</p>'+
- list.map(m=>m.who==='me'?'<p class="bubble">'+esc(m.text)+'</p>':'<p class="pre">'+(m.course&&!chatCourse?'<small class="tag">'+esc(m.course)+'</small>':'')+'<span class="msg">'+esc(m.text)+'</span></p>').join('')
+ list.map(m=>m.who==='me'?'<p class="bubble">'+esc(m.text)+'</p>':'<p class="pre">'+(m.course&&!chatCourse?'<small class="tag">'+esc(m.course)+'</small>':'')+'<span class="msg">'+esc(m.text)+'</span>'+(m.by==='gemini'?'<small class="by">Gemini</small>':m.by==='rule'?'<small class="by">기본 기능</small>':m.by==='fail'?'<small class="by">기본 기능 · Gemini 연결 실패</small>':'')+'</p>').join('')
 }
 function threads(){
  const list=courses().map(c=>[c,chatLog.filter(m=>m.course===c&&m.from==='course')]).filter(x=>x[1].length)
@@ -241,7 +241,7 @@ const dayLabel=d=>d.i?day(d.s)+'요일('+Number(d.s.slice(8))+'일)':'오늘'
 function suggestions(){
  if(chatCourse){
  const p=sort(tasks.filter(t=>!t.done&&t.course===chatCourse)).slice(0,2)
- return p.length?p.flatMap(t=>[t.title+' 어떻게 시작하면 좋을까?',t.title+' 제출 조건 알려줘']):[chatCourse+' 이번 주 일정 알려줘']
+ return p.length?[p[0].title+' 어떻게 시작하면 좋을까?',p[0].title+' 제출 전 체크리스트 만들어줘',p[0].title+' 제출 조건 알려줘',...(p[1]?[p[1].title+' 어떻게 시작하면 좋을까?']:[])]:[chatCourse+' 이번 주 일정 알려줘']
  }
  const o=loads().find(d=>d.m>180)
  return ['지금 남은 시간에 뭐부터 할까?',o?dayLabel(o).replace(/\(.*\)/,'')+'에 과제 '+fmt(o.m)+' 몰렸는데 어떻게 나눌까?':'이번 주에 과제 몰리는 날 있어?','오늘 할 일 정리해줘','이번 주 마감 일정 알려줘']
@@ -265,6 +265,24 @@ function splitPlan(){
  }
  return dayLabel(o)+'에 마감 과제가 몰려 있어요.\n\n'+(moves.length?moves.join('\n')+'\n\n이렇게 나누면 '+dayLabel(o)+'은 '+fmt(o.m)+'으로 줄어요. 수업 사이 빈 시간에 넣어 보세요.':'앞날에도 여유가 부족해요. 가장 큰 과제부터 오늘 30분씩 나눠 시작해 보세요.')
 }
+const doForMe=s=>/대신|(보고서|레포트|리포트|과제|답안|정답|코드|다이어그램|설계서|본문|에세이|발표 ?자료|문제|일지|계획서|제안서).{0,10}(써|작성해|풀어|짜|그려|만들어|완성해|알려)/.test(s)&&!/체크리스트|계획 짜|일정|시작/.test(s)
+function guide(t){
+ return '과제 결과물은 직접 작성해야 해요. 대신 스스로 끝낼 수 있게 길잡이를 드릴게요.\n\n'+(t?startPlan(t)+'\n\n':'')+'막히는 개념이 있으면 "○○가 뭐야?"처럼 구체적으로 물어보세요. 개념은 설명해 드릴게요.'
+}
+function checklist(t){
+ const note=(t.note||'').replace(/\n*E-Class 공지[\s\S]*$/,''),items=[]
+ const part=note.match(/([^.\n]*?)\s*항목을 작성/)
+ if(part)part[1].split(/,|및|·/).map(x=>x.trim()).filter(Boolean).forEach(x=>items.push(x+' 포함했나요?'))
+ if(/양식/.test(note))items.push('자료실 양식을 사용했나요?')
+ const file=note.match(/[가-힣A-Za-z0-9_]+\.(pdf|zip|pptx?|docx|hwp|png)/i)
+ if(file)items.push('파일명을 '+file[0]+' 형식으로 맞췄나요?')
+ else{const f=note.match(/\b(ZIP|PDF|PPT|PNG)\b/i);if(f)items.push(f[0].toUpperCase()+' 형식으로 저장했나요?')}
+ const size=note.match(/A4\s*\d+(\s*~\s*\d+)?\s*장|\d+분\s*(이내|이하)/);if(size)items.push('분량 '+size[0]+'을 지켰나요?')
+ const cap=note.match(/캡처\s*\d+\s*장\s*이상/);if(cap)items.push(cap[0]+' 넣었나요?')
+ if(!items.length)note.split(/\n|\.\s/).map(x=>x.trim()).filter(x=>x.length>4).slice(0,3).forEach(x=>items.push(x.replace(/[.。]$/,'')+' — 확인했나요?'))
+ items.push(t.due.slice(5).replace('-','/')+' '+t.time+' 전에 제출할 수 있나요?','제출한 파일을 다시 열어 깨지지 않았는지 확인했나요?')
+ return t.title+' 제출 전 체크리스트\n\n'+items.map(x=>'☐ '+x).join('\n')
+}
 function nowPlan(){
  const sc=schedule(),auto=sc.free>=15,m=auto?sc.free:60,t=pick(m)
  if(!t)return '남은 할 일이 없어요. 쉬어도 괜찮아요.'
@@ -281,12 +299,12 @@ function chat(){
  return (used.length||chatCourse?'<div class="chiprow">'+btn('chatall','전체 대화','chip'+(chatCourse?'':' on'))+[...new Set([...used,...(chatCourse?[chatCourse]:[])])].map(c=>btn('chatc'+courses().indexOf(c),'<i style="background:'+color(c)+'"></i>'+esc(c),'chip'+(chatCourse===c?' on':''))).join('')+'</div>':'')+
  '<div class="chat"><section class="panel talk"><div id="history">'+historyHtml()+'</div>'+
  '<form id="question"><input required maxlength="300" placeholder="'+(chatCourse?esc(chatCourse)+'에 대해 물어보세요':'예: 웹 프로그래밍 마감 내일로 미뤄줘')+'"><button class="primary">'+icon('send',16)+'보내기</button></form>'+consent()+'</section>'+
- '<section class="panel tips"><small class="kick">이렇게 물어보세요</small>'+q.map((v,i)=>btn('ask'+i,v,'suggest')).join('')+(chatCourse?'':threads())+(chatLog.length?btn('chatclear','대화 기록 지우기','muted'):'')+'</section></div>'
+ '<section class="panel tips"><p class="guide-note">'+icon('book-open',15)+'과제를 대신 써 주지 않아요. 스스로 끝낼 수 있게 길잡이를 드려요.</p><small class="kick">이렇게 물어보세요</small>'+q.map((v,i)=>btn('ask'+i,v,'suggest')).join('')+(chatCourse?'':threads())+(chatLog.length?btn('chatclear','대화 기록 지우기','muted'):'')+'</section></div>'
 }
 
 function plan(list=tasks.filter(t=>!t.done&&gap(t.due)<3)){
  let n=0
- return sort(list).map((t,i)=>{n+=t.minutes;return (i+1)+'. '+t.title+' ('+t.minutes+'분)\n'+t.due+' '+t.time+' 마감 · '+(t.note?t.note.slice(0,120):'요구사항 확인 → 작업 → 제출 확인')}).join('\n\n')+(n?'\n\n예상 작업 시간 '+n+'분':'예정된 작업이 없어요.')
+ return sort(list).map((t,i)=>{n+=t.minutes;return (i+1)+'. '+t.title+' ('+t.minutes+'분)\n'+t.due+' '+t.time+' 마감 · '+(t.note?t.note.replace(/\n*E-Class 공지[\s\S]*$/,'').slice(0,120):'요구사항 확인 → 작업 → 제출 확인')}).join('\n\n')+(n?'\n\n예상 작업 시간 '+n+'분':'예정된 작업이 없어요.')
 }
 function classOf(t){return /E-Class 공지/.test(t.note||'')||t.eclass_id?library?.classes.find(c=>c.name===t.course):null}
 function detail(t){
@@ -298,7 +316,7 @@ function detail(t){
  '<div class="line">'+(c?'<a class="light" href="/eclass/#'+c.id+'" target="_blank" rel="noopener">E-Class 강의실 열기 ↗</a>':'')+btn('askt'+t.id,icon('sparkles',16)+'AI에게 묻기','light')+btn('edit'+t.id,'수정','light')+'<div class="spacer"></div>'+btn('done'+t.id,icon('check',16)+(t.done?'완료 취소':'완료 처리'),'primary')+'</div>')
 }
 function popup(title,content){dialogId++;modal.innerHTML='<div class="line"><h3>'+title+'</h3><div class="spacer"></div>'+btn('close',icon('x'),'','닫기')+'</div>'+content;if(!modal.open)modal.showModal()}
-function consent(){return ai?'<label class="agree"><input type="checkbox" id="ai"> Gemini로 분석 (입력 내용과 파일 또는 일정 정보를 Google에 전송)</label>':'<p class="hint">로컬 분석 사용 중 · Gemini 키 설정 시 AI 분석 가능</p>'}
+function consent(){return '<p class="hint ai-note">'+(ai?'AI 답변은 Gemini(Google)로 처리돼요. 개인정보는 넣지 마세요.':'Gemini 키가 없어 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣으면 AI가 답해요.')+'</p>'}
 function editor(t={},port=t.portfolio){
  const f=(k,l,v,type='text',attr='')=>'<label>'+l+'<input name="'+k+'" type="'+type+'" value="'+esc(v)+'" '+attr+' required></label>'
  popup(port?'포트폴리오 편집':t.id?'일정 수정':'일정 추가','<form id="editor">'+(!port&&!t.id?btn('notice',icon('file-text',17)+'공지에서 자동 입력','light'):'')+f('title','제목',t.title,'text','maxlength="180"')+(port?'':f('course','과목',t.course||course||'기타','text','list="courses" maxlength="100"')+'<datalist id="courses">'+courses().map(c=>'<option value="'+esc(c)+'">').join('')+'</datalist><div class="fields">'+f('due','마감일',t.due??(selected||today),'date')+f('time','마감 시간',t.time||'23:59','time')+'</div><div class="fields">'+f('minutes','예상 소요 시간 (분)',t.minutes||60,'number','min="5" max="1440"')+'<label class="agree"><input type="checkbox" name="important" '+(t.important?'checked':'')+'>중요 일정</label></div>')+'<label>'+(port?'내용':'메모 · 제출 조건')+'<textarea maxlength="24000" name="note" rows="'+(port?12:3)+'">'+esc(t.note)+'</textarea></label><div class="line">'+(t.id?btn('remove'+t.id,'삭제','danger'):'')+'<div class="spacer"></div><button class="primary">저장하기</button></div></form>')
@@ -362,7 +380,7 @@ function analyze(port=false,value='',lms=false){
  try{
  if(file?.size>6291456)throw Error('6MB 이하 파일을 선택하세요.')
  const data=file?await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(file)}):''
- let v=await api('analyze','POST',{mode:port?'portfolio':'notice',text:f.querySelector('textarea').value,file:data,filename:file?.name,ai:!!$('#ai')?.checked})
+ let v=await api('analyze','POST',{mode:port?'portfolio':'notice',text:f.querySelector('textarea').value,file:data,filename:file?.name,ai:!!ai})
  if(token===dialogId&&modal.open)editor({title:v.title,course:v.course,note:v.note,due:v.due||'',minutes:v.minutes,time:v.time,important:v.important},port)
  }catch(err){f.querySelector('#error').textContent=err.message}
  finally{button.disabled=false;button.textContent='분석 후 확인하기'}
@@ -370,7 +388,7 @@ function analyze(port=false,value='',lms=false){
 }
 async function ask(s){
  const course=chatCourse||tagOf(s),change=/미뤄|옮겨|바꿔|변경/.test(s)
- let list=sort(tasks.filter(t=>!t.done)),reply='',kind=''
+ let list=sort(tasks.filter(t=>!t.done)),reply='',kind='',src='rule',hit=null
  const from=chatCourse?'course':'all'
  chatLog.push({who:'me',text:s,course,from,at:Date.now()})
  const show=()=>{saveChat();if(page===5){const h=$('#history');if(h){h.innerHTML=historyHtml();h.lastElementChild?.classList.add('pop');h.scrollTop=h.scrollHeight}}}
@@ -386,17 +404,26 @@ async function ask(s){
  reply='과제 제목과 변경할 날짜를 함께 알려 주세요. 예: 모델 배포 실험 보고서 내일로 변경'
  }else{
  if(course)list=list.filter(t=>t.course===course)
- const hit=list.find(t=>s.includes(t.title))
- if($('#ai')?.checked)reply=(await api('analyze','POST',{mode:'chat',ai:true,text:s+'\n'+JSON.stringify(list).slice(0,28000)})).answer
+ hit=list.find(t=>s.includes(t.title))||tasks.find(t=>s.includes(t.title))
+ const useAI=!!ai,explain=/뭐야|뭔가요|무엇|왜|설명|차이|개념|어떻게 해|의미|아냐|아닌가|아닐까|될까|돼\?|괜찮|어때|어떨까|해야 할까|가능할까|늦었|늦은|늦지/.test(s)
+ const gemini=async()=>{try{return (await api('analyze','POST',{mode:'chat',ai:true,text:s+'\n'+JSON.stringify(list).slice(0,28000)})).answer||'답을 만들지 못했어요. 다시 물어봐 주세요.'}catch(err){src='fail';return 'Gemini 응답을 받지 못했어요. '+err.message}}
+ if(doForMe(s))reply=guide(hit||list[0])
+ else if(/체크리스트/.test(s)&&(hit||list[0]))reply=checklist(hit||list[0])
  else if(/어떻게 시작|시작하면|시작할까/.test(s)&&(hit||list[0]))reply=startPlan(hit||list[0])
  else if(/몰렸|몰리는|나눌|나눠|분산/.test(s))reply=splitPlan()
  else if(/뭐부터|남은 시간|빈 시간|지금 뭐/.test(s))reply=nowPlan()
  else if(/조건|제출 방법|제출 형식/.test(s))reply=conditions(hit?[hit]:list,!!hit)
- else if(/오늘|계획|내일|이번 주|우선|과제|일정|마감/.test(s))reply=plan(list.filter(t=>s.includes('내일')?gap(t.due)===1:s.includes('오늘')?gap(t.due)<=0:s.includes('이번 주')?gap(t.due)<=6-(dt(today).getDay()+6)%7:true))
- else reply='로컬 모드에서는 오늘 할 일, 이번 주 마감, 과제 우선순위, 과제명과 변경 날짜를 입력할 수 있어요.'
+ else if(useAI&&explain){src='gemini';reply=await gemini()}
+ else if(/할 일|할일|계획|우선순위|과제|일정|마감/.test(s))reply=plan(list.filter(t=>s.includes('내일')?gap(t.due)===1:s.includes('오늘')?gap(t.due)<=0:s.includes('이번 주')?gap(t.due)<=6-(dt(today).getDay()+6)%7:true))
+ else if(useAI){src='gemini';reply=await gemini()}
+ else{src='none';const ex=list[0];reply='AI(Gemini) 키가 설정되지 않아 이 질문에는 답하기 어려워요.\n\n'+'이런 건 지금 바로 답할 수 있어요.\n· 지금 뭐부터 할까?\n· 이번 주에 과제 몰리는 날 있어?'+(ex?'\n· '+ex.title+' 어떻게 시작하면 좋을까?\n· '+ex.title+' 제출 전 체크리스트 만들어줘':'')}
+ }
+ if(ai&&src==='rule'&&reply){
+ const rel=(hit?[hit]:list.slice(0,5)).map(t=>({title:t.title,course:t.course,due:t.due,time:t.time,minutes:t.minutes,note:String(t.note||'').replace(/\n*E-Class 공지[\s\S]*$/,'').slice(0,600)}))
+ try{const v=await api('analyze','POST',{mode:'assist',ai:true,text:'질문: '+s+'\n\n계산 결과:\n'+reply+'\n\n관련 과제:\n'+JSON.stringify(rel)});if(typeof v.answer==='string'&&v.answer.trim()){reply=v.answer.trim();src='gemini'}else src='fail'}catch{src='fail'}
  }
  await sleep(Math.max(0,600-(Date.now()-started)))
- chatLog.push({who:'ai',text:reply,course,kind,from,at:Date.now()})
+ chatLog.push({who:'ai',text:reply,course,kind,from,by:src,at:Date.now()})
  show()
  if(page===5)await stream($('#history')?.lastElementChild?.querySelector('.msg'),reply)
 }
@@ -438,7 +465,7 @@ document.addEventListener('click',async e=>{
  else if(a==='chatclear'){if(confirm('AI 비서 대화 기록을 모두 지울까요?')){chatLog=[];saveChat();render()}}
  else if(a.startsWith('chatc')){chatCourse=courses()[id];render()}
  else if(a.startsWith('ask'))await ask(b.textContent)
- else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'Gemini 키 설정됨 · 분석 시 전송 여부 선택':'로컬 모드 · Gemini를 사용하려면 서버에 GEMINI_API_KEY 환경 변수를 설정하고 재시작하세요.')+'</p>'+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
+ else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'Gemini 키 설정됨 · AI 비서와 공지 분석이 Gemini로 답해요.':'Gemini 키 없음 · 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣고 서버를 재시작하세요.')+'</p>'+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
  else if(a==='demo'||a==='seed'){await api('sample',a==='demo'?'DELETE':'POST');modal.close();course='';await load()}
  else if(a.startsWith('download')){let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['# '+t.title+'\n\n'+t.note],{type:'text/markdown'}));link.download=t.title+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)}
  }catch(err){toast(err.message)}
