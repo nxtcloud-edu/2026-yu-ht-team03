@@ -11,7 +11,8 @@ function libraryCard(c){
 }
 function courseMaterials(){
  const c=library?.classes.find(c=>c.name===course)
- return c?libraryCard(c):''
+ if(!course)return ''
+ return c?libraryCard(c):'<div class="lesson line"><span>이 과목에 연결된 PDF가 없어요.</span>'+btn('lms','E-Class 자료 확인','light')+'</div>'
 }
 function showLibrary(){
  const connected=!!localStorage.getItem('demo-class-connected')
@@ -24,7 +25,7 @@ function showLibrary(){
  <form id="classLink"><input required type="url" aria-label="임시 E-Class 링크" value="${esc(DemoClass.home)}"><button class="primary">${icon('cloud-download')}${library?'다시 동기화':'연동하고 가져오기'}</button></form>
  <p class="hint" id="classStatus" role="status">${library?(connected?'연동됨':'자동 연동 꺼짐')+' · '+list.length+'과목 · 공지 '+count+'건 · PDF '+files+'개 · '+library.stamp:'시연용 링크가 입력되어 있어요. 확장 프로그램 없이 사용할 수 있어요.'}</p>
  <div class="line"><button data-act="realLms" class="muted">실제 학교 공지 직접 가져오기 ↗</button>
- ${connected?'<div class="spacer"></div><button data-act="unlink" class="muted">자동 연동 해제</button>':''}</div>
+ ${connected?'<div class="spacer"></div><button data-act="unlink" class="muted">자동 연동 해제</button>':''}${(library||connected)?(connected?'':'<div class="spacer"></div>')+'<button data-act="lmsReset" class="danger">연동 데이터 삭제</button>':''}</div>
  </section>${library?'<section class="panel library">'+list.map(libraryCard).join('')+'</section>':''}`
 }
 function openLibrary(v){
@@ -87,6 +88,16 @@ document.addEventListener('submit',async e=>{
  catch(err){status.textContent=err.message}
  finally{b.disabled=false}
 })
+async function resetLinked(){
+ if(!confirm('E-Class에서 가져온 과제와 저장된 공지·자료를 지울까요?\n직접 추가한 과제와 시간표는 그대로 남아요. 다시 연동하면 과제를 다시 가져와요.'))return
+ await api('eclass/linked','DELETE')
+ await DemoClass.store('library',null)
+ localStorage.removeItem('demo-class-connected')
+ openLibrary(null)
+ await load()
+ render()
+ toast('E-Class 연동 데이터를 지웠어요. 다시 연동할 수 있어요.')
+}
 async function startLibrary(){
  const cache=await DemoClass.store('library')
  if(cache){openLibrary(cache);render()}
