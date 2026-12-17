@@ -12,6 +12,12 @@ from pypdf import PdfReader
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 root = Path(__file__).parent
+# Load NAME=value lines from .env next to app.py. Variables already set in the shell win.
+if (root/".env").is_file():
+    for line in (root/".env").read_text(encoding="utf-8-sig").splitlines():
+        name, sep, value = line.strip().partition("=")
+        if sep and name and not name.startswith("#"):
+            os.environ.setdefault(name.strip(), value.strip().strip("'\""))
 app = FastAPI()
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1","testserver"])
 key = (os.getenv("GEMINI_API_KEY") or "").strip()
