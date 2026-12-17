@@ -26,7 +26,7 @@ async function load(){
  tasks=v.items.filter(t=>!t.portfolio);cards=v.items.filter(t=>t.portfolio).reverse();lectures=v.lectures||[]
  render()
 }
-const nav=['대시보드','내 일정','시간표','과제 관리','포트폴리오','AI 비서','E-Class']
+const nav=['대시보드','일정표','시간표','과제 관리','포트폴리오','AI 비서','E-Class']
 const routes=['home','calendar','timetable','tasks','portfolio','assistant','lms']
 const stateUrl=()=>'#'+routes[page]+(page===3&&course?'/'+encodeURIComponent(course):'')+(page===1&&selected?'/'+selected:'')
 function fromHash(h){
@@ -51,7 +51,7 @@ window.addEventListener('popstate',()=>{
 })
 function render(){
  $('#side').innerHTML=btn('nav0','<span class="logo">'+icon('graduation-cap',26)+'</span>Campus <em>ON</em>','brand')+
- '<small>메뉴</small>'+nav.map((n,i)=>btn('nav'+i,icon(['layout-dashboard','calendar-days','book-open','list-checks','folder-open','sparkles','cloud-download'][i])+n+(i===5?icon('chevron-right',16):''),'nav '+(i===5?'assistantNav ':'')+(page===i?'active':''))).join('')+
+ '<small>메뉴</small>'+nav.map((n,i)=>i===4&&page!==4?'':btn('nav'+i,icon(['layout-dashboard','calendar-days','book-open','list-checks','folder-open','sparkles','cloud-download'][i])+n+(i===5?icon('chevron-right',16):''),'nav '+(i===5?'assistantNav ':'')+(page===i?'active':''))).join('')+
  '<hr><small>내 과목</small><div class="subjects">'+courses().map((c,i)=>btn('course'+i,'<i style="background:'+color(c)+'"></i>'+esc(c),'nav '+(course===c?'active':''))).join('')+'</div><footer>'+
  btn('settings',icon('settings')+'설정','nav')+'</footer>'
  $('#top').innerHTML=btn('menu',icon('menu'),'mobile','메뉴')+'<div class="title"><small>'+Number(today.slice(5,7))+'월 '+Number(today.slice(8))+'일 '+day(today)+'요일 · <span id="clock">'+hhmm()+'</span></small><h1>'+nav[page]+'</h1></div><div class="spacer"></div>'+(page===6?'':btn(page===4?'portfolio':page===2?'lecture':'new',icon('plus',18)+(page===4?'새 포트폴리오':page===2?'수업 추가':'일정 추가'),'primary'))
@@ -147,9 +147,61 @@ function suggestions(r){
  return ['지금 남은 시간에 뭐부터 할까?',o?dayLabel(o).replace(/\(.*\)/,'')+'에 과제 '+fmt(o.m)+' 몰렸는데 어떻게 나눌까?':'이번 주에 과제 몰리는 날 있어?','오늘 할 일 정리해줘']
 }
 // 질문을 규칙으로 처리할 수 있으면 사실(계산 결과)을 돌려준다. 처리할 수 없으면 ''.
+// 이번 주 미완료 과제를 수업 사이 빈 시간(09~22시)에 마감 전으로 배치한다. 하루 3시간까지만 채운다.
+function weekPlan(asData){
+ const n=nowMin(),from=9*60,to=22*60
+ const days=[...Array(7)].map((_,i)=>{
+  const s=plus(today,i),ls=lectures.filter(l=>l.day===wd(s)).sort((a,b)=>a.start.localeCompare(b.start))
+  let cur=i?from:Math.max(from,Math.ceil((n+10)/10)*10);const free=[]
+  for(const l of ls){if(mins(l.start)-cur>=30)free.push([cur,mins(l.start)]);cur=Math.max(cur,mins(l.end)+10)}
+  if(to-cur>=30)free.push([cur,to])
+  return {i,s,free,used:0,slots:[]}
+ })
+ const todo=sort(tasks.filter(t=>!t.done&&gap(t.due)<=6)),short=[]
+ for(const t of todo){
+  let need=t.minutes;const last=Math.max(0,gap(t.due)),parts=[]
+  for(const d of days){
+   if(d.i>last||need<=0)break
+   for(const w of d.free){
+    if(need<=0||d.used>=180)break
+    const end=Math.min(w[1],d.i===gap(t.due)?mins(t.time):w[1]),cap=Math.min(end-w[0],need,180-d.used)
+    if(cap<Math.min(20,need))continue
+    parts.push({d,a:w[0],b:w[0]+cap});w[0]+=cap+10;d.used+=cap;need-=cap
+   }
+  }
+  parts.forEach((x,k)=>x.d.slots.push({a:x.a,b:x.b,t,label:t.title+(parts.length>1?' ('+(k+1)+'/'+parts.length+')':'')}))
+  if(need>0)short.push(t.title+' '+durationText(need))
+ }
+ if(asData)return days.flatMap(d=>d.slots.map(x=>({date:d.s,a:x.a,b:x.b,taskId:x.t.id,title:x.label,course:x.t.course})))
+ const lines=days.filter(d=>d.slots.length).map(d=>(d.i?day(d.s)+' '+Number(d.s.slice(5,7))+'/'+Number(d.s.slice(8)):'오늘')+'\n'+d.slots.sort((x,y)=>x.a-y.a).map(x=>'  · '+hm(x.a)+'–'+hm(x.b)+'  '+x.label).join('\n'))
+ if(!lines.length)return '이번 주에 배치할 과제가 없어요.'
+ return '수업 사이 빈 시간에 마감 전으로 나눠 배치했어요. 하루 3시간을 넘기지 않게 했어요.\n\n'+lines.join('\n\n')+(short.length?'\n\n시간이 부족한 과제: '+short.join(', ')+'. 주말이나 저녁 시간을 더 써야 해요.':'')
+}
+// AI가 짠 계획 블록: 제안(offers)과 적용된 계획(plan)을 브라우저에 저장한다.
+const planKey='campus-plan',offerKey='campus-plan-offers'
+function loadJSON(k,f){try{const v=JSON.parse(localStorage.getItem(k)||'null');return v??f}catch{return f}}
+function saveJSON(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{toast('브라우저에 저장하지 못했어요.')}}
+const planBlocks=()=>loadJSON(planKey,[]).filter(b=>b.date>=today)
+function planCard(m,i){
+ const o=loadJSON(offerKey,{})[m.id]
+ if(m.kind!=='plan'||!o)return ''
+ if(o.state==='added')return '<div class="planAsk done">'+icon('check',16)+'<span>일정에 추가했어요. 대시보드와 일정표에서 볼 수 있어요.</span>'+btn('nav0','대시보드 보기','muted')+'</div>'
+ if(o.state==='skip')return ''
+ return '<div class="planAsk">'+icon('calendar-days',16)+'<span>이 계획을 일정에 추가할까요? <small>'+o.blocks.length+'개 시간 블록</small></span><div class="spacer"></div>'+btn('planSkip'+i,'괜찮아요','muted')+btn('planAdd'+i,'일정에 추가','primary')+'</div>'
+}
+// 대시보드에서 바로 AI 비서에게 묻는 입력창
+function quickAsk(){
+ const q=['이번 주 계획 짜줘','왜 이 과제가 먼저야?','과제 몰리는 날 있어?']
+ return '<form id="quickAsk" class="quickAsk"><span class="qaIcon">'+icon('sparkles',18)+'</span><input maxlength="300" aria-label="AI 비서에게 질문" placeholder="AI 비서에게 물어보세요">'+'<span class="qaChips">'+q.map((v,i)=>btn('qa'+i,v,'chip')).join('')+'</span><button class="primary" aria-label="보내기">'+icon('send',17)+'</button></form>'
+}
+async function quickAskSend(text){
+ if(!text.trim())return
+ go(5);await openProject('');await ask(text.trim())
+}
 function ruleAnswer(s,list,hit){
  const t=hit||list[0]
  if(doForMe(s))return guide(t)
+ if(/계획 짜|일정 짜|배치|스케줄|언제 하|시간 짜/.test(s))return weekPlan()
  if(/체크리스트/.test(s)&&t)return checklist(t)
  if(/어떻게 시작|시작하면|시작할까/.test(s)&&t)return startPlan(t)
  if(/몰렸|몰리는|나눌|나눠|분산/.test(s))return splitPlan()
@@ -185,7 +237,7 @@ function detail(t){
 }
 function now(){
  const p=sort(tasks.filter(t=>!t.done)),late=p.filter(t=>gap(t.due)<0).length,hot=Math.max(1,p.filter(t=>gap(t.due)<=0).length)
- if(!p.length)return '<section class="now"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span></div><h2>남은 할 일이 없어요</h2><p class="why">공지를 붙여넣으면 마감과 중요도를 읽어 다음 할 일을 골라 드려요.</p><div class="now-act">'+btn('notice',icon('file-text',17)+'공지 붙여넣기','accent')+btn('lms',icon('cloud-download',17)+'E-Class 가져오기','ghost')+'</div></div></section>'
+ if(!p.length)return '<section class="now"><div><div class="now-top"><span class="kicker">'+icon('sparkles',15)+'AI 비서 추천</span></div><h2>남은 할 일이 없어요</h2><p class="why">공지를 붙여넣으면 마감과 중요도를 읽어 다음 할 일을 골라 드려요.</p><div class="now-act">'+btn('notice',icon('file-text',17)+'공지 붙여넣기','accent')+btn('lms',icon('cloud-download',17)+'E-Class 가져오기','ghost')+'</div></div></section>'
  slide=Math.min(slide,p.length-1)
  // 남은 시간을 고르면(avail) 그 시간 안에 끝낼 과제 카드로 넘기고, 아니면 다음 수업까지 남은 시간을 쓴다.
  const sc=schedule(),auto=!avail&&sc.free>=15,fm=avail||(auto?sc.free:0),enter=nowEnter;nowEnter=false
@@ -193,7 +245,7 @@ function now(){
  const chips='<div class="chips"><small>남은 시간</small>'+[30,60,120].map(m=>btn('avail'+m,fmt(m),avail===m?'on':'')).join('')+'</div>'
  const card=(t,i)=>'<div class="heroSlide'+(i>=hot?' later':'')+'"><div class="priorityTitle"><h2>'+esc(t.title)+'</h2><span class="priorityDue '+tone(t)+'">'+dday(t)+'</span></div><div class="now-meta"><span><i class="dot" style="background:'+color(t.course)+'"></i>'+esc(t.course)+'</span><strong>'+icon('alarm-clock',15)+deadlineLabel(t)+' 마감</strong><span>'+icon('clock-3',15)+'예상 '+durationText(t.minutes)+'</span></div><p class="why">'+esc(why(t,fm,auto))+'</p><div class="now-act">'+btn('go'+t.id,'과제하러 가기 '+icon('arrow-right',17),'accent')+btn('view'+t.id,'자세히 보기','ghost')+btn('done'+t.id,icon('check',16)+'완료','ghost')+btn('plan','오늘의 추천 계획 '+icon('arrow-right',15),'ghost planLink')+'</div></div>'
  const dots=p.length>1?'<div class="heroDots"><button type="button" class="heroNav" data-act="heroPrev" aria-label="이전 과제"'+(slide?'':' disabled')+'>‹</button>'+p.map((t,i)=>'<button type="button" class="heroDot'+(i===slide?' on':'')+(i>=hot?' later':'')+'" data-act="heroDot'+i+'" aria-label="'+esc(t.title)+' 보기" title="'+esc(t.title)+'"></button>').join('')+'<button type="button" class="heroNav" data-act="heroNext" aria-label="다음 과제"'+(slide>=p.length-1?' disabled':'')+'>›</button></div>':''
- return '<section class="now'+(enter?' enter':'')+'"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span>'+(sc.text?'<span class="free">'+icon('book-open',14)+esc(sc.text)+'</span>':'')+chips+dots+'</div>'+
+ return '<section class="now'+(enter?' enter':'')+'"><div><div class="now-top"><span class="kicker">'+icon('sparkles',15)+'AI 비서 추천</span>'+''+chips+dots+'</div>'+
  '<div class="heroCarousel" data-hot="'+hot+'"><div class="heroTrack" style="transform:translateX('+(-slide*100)+'%)">'+p.map(card).join('')+'</div></div></div></section>'
 }
 function heroGo(h,i){
@@ -251,7 +303,7 @@ function steps(){
  [tasks.some(t=>t.eclass_id||/E-Class 공지/.test(t.note||''))||!!library||!!localStorage.getItem('demo-class-connected'),'cloud-download','E-Class 연동','강의실 공지와 과제를 한 번에 가져와요.','lms','연동하러 가기'],
  [tasks.length>0,'plus','과제 직접 추가','단톡방이나 수업 중에 들은 과제도 넣어 두세요.','new','과제 추가']]
  const done=s.filter(x=>x[0]).length
- if(done===3)return ''
+ if(done>=2)return ''
  if(done){const left=s.filter(x=>!x[0]);return '<div class="nudge"><b>시작하기 '+done+'/3</b><span>남은 단계: '+left.map(x=>x[2]).join(', ')+'</span><div class="spacer"></div>'+left.map(x=>btn(x[4],icon(x[1],15)+x[5],'light')).join('')+'</div>'}
  return '<section class="panel setup"><div class="line"><h3>시작하기</h3><span class="count">'+done+' / 3</span><div class="spacer"></div>'+btn('seed','예시 데이터로 둘러보기','muted')+'</div><div class="steps">'+
  s.map(([ok,ic,t,d,act,label],i)=>'<div class="step'+(ok?' ok':'')+'"><span class="num">'+(ok?icon('check',16):i+1)+'</span><div><b>'+t+'</b><p>'+d+'</p>'+(ok?'<small>완료</small>':btn(act,icon(ic,16)+label,'light'))+'</div></div>').join('')+'</div></section>'
@@ -268,14 +320,15 @@ function weekStrip(){
 function timeline(){
  const n=nowMin(),late=sort(tasks.filter(t=>!t.done&&gap(t.due)<0))
  const ev=[...todayLectures().map(l=>({at:l.start,act:'lec'+l.id,c:l.course,title:l.course,sub:(l.room?l.room+' · ':'')+l.start+'–'+l.end,kind:'수업',past:mins(l.end)<=n,live:mins(l.start)<=n&&n<mins(l.end)})),
+ ...planBlocks().filter(b=>b.date===today).map(b=>({at:hm(b.a),act:'view'+b.taskId,c:b.course,title:b.title,sub:b.course+' · '+hm(b.a)+'–'+hm(b.b),kind:icon('sparkles',12)+'AI 계획',plan:true,past:b.b<=n,live:b.a<=n&&n<b.b})),
  ...tasks.filter(t=>t.due===today).map(t=>({at:t.time,act:'edit'+t.id,c:t.course,title:t.title,sub:t.course+' · '+t.time+' 마감',kind:t.done?'완료':'마감',past:t.done||mins(t.time)<=n}))].sort((a,b)=>a.at.localeCompare(b.at))
  let html='',marked=false
  for(const e of ev){
  if(!marked&&mins(e.at)>n){html+='<div class="nowmark">지금 '+pad(Math.floor(n/60))+':'+pad(n%60)+'</div>';marked=true}
- html+=btn(e.act,'<span class="at">'+e.at+'</span><span class="what" style="--c:'+color(e.c)+'"><b>'+esc(e.title)+'</b><small>'+esc(e.sub)+'</small></span><span class="kind'+(e.kind==='마감'?' due':'')+'">'+(e.live?'수업 중':e.kind)+'</span>','ev'+(e.past&&!e.live?' past':'')+(e.live?' live':''))
+ html+=btn(e.act,'<span class="at">'+e.at+'</span><span class="what" style="--c:'+color(e.c)+'"><b>'+esc(e.title)+'</b><small>'+esc(e.sub)+'</small></span><span class="kind'+(e.kind==='마감'?' due':'')+'">'+(e.live?(e.plan?icon('sparkles',12)+'지금 할 차례':'수업 중'):e.kind)+'</span>','ev'+(e.past&&!e.live?' past':'')+(e.live?' live':'')+(e.plan?' plan':''))
  }
  if(ev.length&&!marked)html+='<div class="nowmark">지금 '+pad(Math.floor(n/60))+':'+pad(n%60)+'</div>'
- return '<section class="panel"><div class="line"><h3>오늘</h3><small>수업과 마감</small><div class="spacer"></div>'+btn('nav2','시간표 '+icon('chevron-right',15),'muted')+'</div>'+
+ return '<section class="panel"><div class="line"><h3>오늘</h3><span class="legend"><i class="lg-lec"></i>수업<i class="lg-ai"></i>AI 계획</span><div class="spacer"></div>'+btn('nav2','시간표 '+icon('chevron-right',15),'muted')+'</div>'+
  (late.length?'<div class="late">'+late.map(t=>btn('edit'+t.id,icon('alarm-clock',15)+'<span>'+esc(t.title)+'</span><small>'+(-gap(t.due))+'일 지남</small>')).join('')+'</div>':'')+
  (html?'<div class="tl">'+html+'</div>':'<p class="empty-s">오늘은 수업도 마감도 없어요.</p>')+'</section>'
 }
@@ -286,15 +339,15 @@ function miniWeek(){
  for(let d=0;d<7;d++)html+='<b class="'+(d===td?'today':'')+(d<td?' gone':'')+'">'+'월화수목금토일'[d]+'</b>'
  html+='<div class="hours">'+[...Array(to-from)].map((_,i)=>'<span>'+(from+i)+'</span>').join('')+'</div>'
  for(let d=0;d<7;d++){
- html+='<div class="tcol'+(d===td?' today':'')+(d<td?' gone':'')+'" style="height:'+(to-from)*H+'px">'+lectures.filter(l=>l.day===d).map(l=>'<button type="button" data-act="lec'+l.id+'" class="lec" title="'+esc(l.course)+' '+l.start+'–'+l.end+(l.room?' '+esc(l.room):'')+'" style="top:'+y(mins(l.start))+'px;height:'+(y(mins(l.end))-y(mins(l.start)))+'px;--c:'+color(l.course)+'"><b>'+esc(l.course)+'</b></button>').join('')+
+ html+='<div class="tcol'+(d===td?' today':'')+(d<td?' gone':'')+'" style="height:'+(to-from)*H+'px">'+lectures.filter(l=>l.day===d).map(l=>'<button type="button" data-act="lec'+l.id+'" class="lec" title="'+esc(l.course)+' '+l.start+'–'+l.end+(l.room?' '+esc(l.room):'')+'" style="top:'+y(mins(l.start))+'px;height:'+(y(mins(l.end))-y(mins(l.start)))+'px;--c:'+color(l.course)+'"><b>'+esc(l.course)+'</b></button>').join('')+planBlocks().filter(b=>b.date===plus(mon,d)&&b.b>from*60&&b.a<to*60).map(b=>'<button type="button" data-act="view'+b.taskId+'" class="lec planblk" title="AI 계획 · '+esc(b.title)+' '+hm(b.a)+'–'+hm(b.b)+'" style="top:'+y(Math.max(b.a,from*60))+'px;height:'+(y(Math.min(b.b,to*60))-y(Math.max(b.a,from*60)))+'px;--c:'+color(b.course)+'"><b>'+icon('sparkles',10)+esc(b.title)+'</b></button>').join('')+
  (d===td&&n>=from*60&&n<to*60?'<i class="nowline" style="top:'+y(n)+'px"></i>':'')+'</div>'
  }
  html+='</div>'
- return '<section class="panel mini-week"><div class="line"><h3>이번 주 시간표</h3><div class="spacer"></div>'+btn('nav2','전체 시간표 '+icon('chevron-right',15),'muted')+'</div>'+
+ return '<section class="panel mini-week"><div class="line"><h3>이번 주 일정</h3><span class="legend"><i class="lg-lec"></i>수업<i class="lg-ai"></i>AI 계획</span><div class="spacer"></div>'+btn('nav1','일정표 '+icon('chevron-right',15),'muted')+'</div>'+
  (lectures.length?html:'<p class="empty-s">시간표를 등록하면 이번 주 수업과 마감이 여기에 보여요.</p>')+'</section>'
 }
 function dashboard(){
- return steps()+(tasks.length?now():'')+weekStrip()+'<div class="dash two">'+timeline()+miniWeek()+'</div>'+
+ return steps()+(tasks.length?now():'')+quickAsk()+weekStrip()+'<div class="dash two">'+timeline()+miniWeek()+'</div>'+
  (tasks.some(t=>t.demo)?'<p class="hint">예시 데이터가 들어 있어요. 설정에서 한 번에 지울 수 있어요.</p>':'')
 }
 
@@ -302,9 +355,10 @@ function dashboard(){
 function calendar(){
  const y=month.getFullYear(),m=month.getMonth(),a=new Date(y,m,1).getDay(),num=new Date(y,m+1,0).getDate()
  let cells=[...'일월화수목금토'].map(v=>'<small>'+v+'</small>').join('')
+ const pc={};planBlocks().forEach(b=>pc[b.date]=(pc[b.date]||0)+1)
  for(let i=0;i<Math.ceil((a+num)/7)*7;i++){
  let d=new Date(y,m,i-a+1),s=iso(d),list=sort(tasks.filter(t=>t.due===s&&!t.done))
- cells+=btn('day'+s,'<span>'+d.getDate()+'</span><div class="evs">'+list.slice(0,2).map(t=>'<em style="--c:'+color(t.course)+'">'+esc(t.title)+'</em>').join('')+(list.length>2?'<small>+'+(list.length-2)+'건</small>':'')+'</div>',(s===(selected||today)?'picked ':'')+(s===today?'is-today ':'')+(m!==d.getMonth()?'fade':''),s)
+ cells+=btn('day'+s,'<span>'+d.getDate()+'</span><div class="evs">'+list.slice(0,2).map(t=>'<em style="--c:'+color(t.course)+'">'+esc(t.title)+'</em>').join('')+(list.length>2?'<small>+'+(list.length-2)+'건</small>':'')+(pc[s]?'<small class="pcount">AI 계획 '+pc[s]+'</small>':'')+'</div>',(s===(selected||today)?'picked ':'')+(s===today?'is-today ':'')+(m!==d.getMonth()?'fade':''),s)
  }
  return '<section class="panel calendar"><div class="line"><h3>'+y+'년 '+(m+1)+'월</h3><div class="spacer"></div>'+btn('prev',icon('chevron-left',17),'','이전 달')+btn('next',icon('chevron-right',17),'','다음 달')+'</div><div class="days">'+cells+'</div></section>'
 }
@@ -413,11 +467,17 @@ function lectureEditor(l={}){
  }
 }
 function calendarPage(){
- const s=selected||today,ls=lectures.filter(l=>l.day===wd(s)).sort((a,b)=>a.start.localeCompare(b.start)),ts=tasks.filter(t=>t.due===s)
+ // 일정표: 고정된 수업(시간표) + AI가 짠 계획 + 마감을 하루 단위로 함께 본다.
+ const s=selected||today
+ const ev=[...lectures.filter(l=>l.day===wd(s)).map(l=>({a:mins(l.start),html:btn('lec'+l.id,'<span class="at">'+l.start+'</span><span class="what" style="--c:'+color(l.course)+'"><b>'+esc(l.course)+'</b><small>'+esc(l.room||'')+' '+l.start+'–'+l.end+'</small></span><span class="kind">수업</span>','ev')})),
+  ...planBlocks().filter(b=>b.date===s).map(b=>({a:b.a,html:btn('view'+b.taskId,'<span class="at">'+hm(b.a)+'</span><span class="what" style="--c:'+color(b.course)+'"><b>'+esc(b.title)+'</b><small>'+esc(b.course)+' · '+hm(b.a)+'–'+hm(b.b)+'</small></span><span class="kind">'+icon('sparkles',12)+'AI 계획'+'</span>','ev plan')}))].sort((x,y)=>x.a-y.a)
+ const ts=tasks.filter(t=>t.due===s),planned=planBlocks().some(b=>b.date===s)
  return '<div class="grid cal">'+calendar()+'<section class="panel"><small class="kick">선택한 날</small><h3>'+Number(s.slice(5,7))+'월 '+Number(s.slice(8))+'일 '+day(s)+'요일</h3>'+
- (ls.length?'<div class="group"><h4>수업 <span>'+ls.length+'</span></h4>'+ls.map(l=>btn('lec'+l.id,'<span class="at">'+l.start+'</span><span class="what" style="--c:'+color(l.course)+'"><b>'+esc(l.course)+'</b><small>'+esc(l.room||'')+' '+l.start+'–'+l.end+'</small></span>','ev')).join('')+'</div>':'')+
+ '<div class="group"><h4>시간순 일정 <span>'+ev.length+'</span></h4>'+(ev.length?ev.map(x=>x.html).join(''):'<p class="empty-s">수업도 AI 계획도 없어요.</p>')+'</div>'+
+ (planned?'':'<p class="hint">AI 비서가 수업 사이 빈 시간에 과제를 배치해 줄 수 있어요.</p>'+btn('qa0',icon('sparkles',16)+'이번 주 계획 짜줘','light'))+
  '<div class="group"><h4>마감 <span>'+ts.length+'</span></h4>'+rows(ts)+'</div>'+btn('new',icon('plus',16)+'이 날짜에 추가','light')+'</section></div>'
 }
+
 function courseLeft(c){
  const next=sort(tasks.filter(t=>!t.done&&t.course===c))[0]
  return '<span class="courseLeft">'+(next?'<b>'+esc(dday(next))+'</b><span>'+deadlineLabel(next)+' 마감</span>':'<span>남은 과제 없음</span>')+'</span>'
@@ -462,7 +522,7 @@ function historyHtml(){
  const next=sort(tasks.filter(t=>!t.done&&(!r.subject||t.course===r.subject)))[0]
  const q=suggestions(r)
  if(!list.length)return '<div class="welcome"><p class="guide-note">'+icon('book-open',15)+'과제를 대신 써 주지 않아요. 스스로 끝낼 수 있게 길잡이를 드려요.</p><b>'+(next?esc(next.title)+'부터 시작할까요?':'어떤 도움이 필요하세요?')+'</b><p>'+(next?esc(next.course)+' · '+esc(next.due)+' '+esc(next.time)+' 마감 · 예상 '+next.minutes+'분':'과제와 마감일을 함께 정리해 보세요.')+'</p><div class="line">'+q.map((v,i)=>btn('ask'+i,v,'chip')).join('')+'</div></div>'
- return (r.before?btn('olderChats','이전 메시지 40개 보기','muted olderChats'):'')+list.map(m=>m.who==='me'?'<p class="bubble">'+esc(m.text)+'</p>':'<div class="pre">'+(m.source&&!['Gemini','로컬','기본 기능'].includes(m.source)?'<small class="tag">'+esc(m.source.replace('Gemini','AI'))+'</small>':'')+chatBody(m.text)+pdfLinks(m,r)+'</div>').join('')+(pending.has(r.id)?'<small role="status">답변을 준비하고 있어요…</small>':'')
+ return (r.before?btn('olderChats','이전 메시지 40개 보기','muted olderChats'):'')+list.map((m,i)=>m.who==='me'?'<p class="bubble">'+esc(m.text)+'</p>':'<div class="pre">'+(m.source&&!['Gemini','로컬','기본 기능'].includes(m.source)?'<small class="tag">'+esc(m.source.replace('Gemini','AI'))+'</small>':'')+chatBody(m.text)+pdfLinks(m,r)+planCard(m,i)+'</div>').join('')+(pending.has(r.id)?'<small role="status">답변을 준비하고 있어요…</small>':'')
 }
 function chat(){
  const r=room(),names=projectNames(),recent=recentRooms(r.subject)
@@ -643,8 +703,8 @@ async function answer(s){
  const r=room(),chatCourse=r.subject,chatLog=r.messages
  if(!s.trim()||pending.has(r.id))return
  r.updated=Date.now()
- const course=chatCourse||tagOf(s),change=/미뤄|옮겨|바꿔|변경해|변경$/.test(s) && /마감|기한|일정|내일|모레|오늘|요일|일로/.test(s)
- let list=sort(tasks.filter(t=>!t.done&&(!chatCourse||t.course===chatCourse))),reply='',kind=''
+ const wide=/다른 과제|다른 과목|전체 과제|모든 과제|전체 일정|과제 전부|과제 다/.test(s),course=wide?'':chatCourse||tagOf(s),change=/미뤄|옮겨|바꿔|변경해|변경$/.test(s) && /마감|기한|일정|내일|모레|오늘|요일|일로/.test(s)
+ let list=sort(tasks.filter(t=>!t.done&&(wide||!chatCourse||t.course===chatCourse))),reply='',kind=''
  const from=chatCourse?'course':'all'
  const useAI=!change && !!ai
  const docs=change?[]:pdfSelection(r,s)
@@ -679,6 +739,7 @@ async function answer(s){
  const ruled=docs.length?'':(doForMe(s)?ruleAnswer(s,list,hit):explain?'':ruleAnswer(s,list,hit))
  if(ruled){
   reply=ruled;kind='rule'
+  if(/계획 짜|일정 짜|배치|스케줄|언제 하|시간 짜/.test(s)&&!doForMe(s)){const blocks=weekPlan(true);if(blocks.length){const o=loadJSON(offerKey,{});o[replyId]={blocks,state:''};saveJSON(offerKey,o);kind='plan'}}
   let label=''
   if(useAI){
    const rel=(hit?[hit]:list.slice(0,5)).map(t=>({title:t.title,course:t.course,due:t.due,time:t.time,minutes:t.minutes,note:taskNote(t).slice(0,600)}))
@@ -727,6 +788,7 @@ async function answer(s){
  if(room()===r)await stream([...document.querySelectorAll('#history .pre')].pop())
 }
 
+document.addEventListener('submit',e=>{if(e.target.id==='quickAsk'){e.preventDefault();const input=e.target.querySelector('input');const v=input.value;input.value='';quickAskSend(v).catch(err=>toast(err.message));return}})
 document.addEventListener('submit',e=>{if(e.target.id==='question'){e.preventDefault();const input=e.target.querySelector('textarea');if(pending.has(room().id)||!input.value.trim())return;ask(input.value.trim()).catch(err=>toast(err.message));input.value=''}})
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-act]'),a=b?.dataset.act
@@ -749,6 +811,7 @@ document.addEventListener('click',async e=>{
  else if(a.startsWith('day'))go(1,{selected:a.slice(3)})
  else if(a==='prev'||a==='next'){month=new Date(month.getFullYear(),month.getMonth()+(a==='prev'?-1:1),1);render()}
  else if(a.startsWith('tab')){filter=id;render()}
+ else if(a.startsWith('qa'))await quickAskSend(b.textContent)
  else if(a.startsWith('avail')){avail=avail===id?0:id;render()}
  else if(a.startsWith('heroDot'))heroGo(b.closest('.now').querySelector('.heroCarousel'),id)
  else if(a==='heroPrev'||a==='heroNext'){const h=b.closest('.now').querySelector('.heroCarousel');heroGo(h,slide+(a==='heroNext'?1:-1))}
@@ -769,6 +832,14 @@ document.addEventListener('click',async e=>{
  else if(a==='clearTimetable')await clearTimetable()
  else if(a==='unlink'){localStorage.removeItem('demo-class-connected');render();toast('자동 연동을 해제했어요. 저장된 자료와 일정은 유지됩니다.')}
  else if(a==='plan')showPlan()
+ else if(a.startsWith('planAdd')||a.startsWith('planSkip')){
+  const r=room(),m=r.messages[id],o=loadJSON(offerKey,{})
+  if(m&&o[m.id]){
+   if(a.startsWith('planAdd')){saveJSON(planKey,[...loadJSON(planKey,[]).filter(b=>b.date<today),...o[m.id].blocks]);o[m.id].state='added';toast('이번 주 계획 '+o[m.id].blocks.length+'개를 일정에 추가했어요.')}
+   else o[m.id].state='skip'
+   saveJSON(offerKey,o);refreshRoom(r)
+  }
+ }
  else if(a==='askc')await openProject(course)
  else if(a.startsWith('askt')){modal.close();await openProject(t.course);await ask(t.title+' 어떻게 시작하면 좋을까?')}
  else if(a==='olderChats')await olderMessages()
@@ -790,7 +861,7 @@ document.addEventListener('click',async e=>{
   }
  }
  else if(a.startsWith('ask'))await ask(b.textContent)
- else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'AI 연결됨 · AI 비서와 공지 분석에 AI를 사용해요.':'AI 키 없음 · 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣고 서버를 재시작하세요.')+'</p>'+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
+ else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'AI 연결됨 · AI 비서와 공지 분석에 AI를 사용해요.':'AI 키 없음 · 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣고 서버를 재시작하세요.')+'</p>'+btn('nav4',icon('folder-open',16)+'포트폴리오 열기','light')+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
  else if(a==='demo'||a==='seed'){await api('sample',a==='demo'?'DELETE':'POST');modal.close();course='';await load()}
  else if(a.startsWith('download')){let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['# '+t.title+'\n\n'+t.note],{type:'text/markdown'}));link.download=t.title+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)}
  }catch(err){toast(err.message)}

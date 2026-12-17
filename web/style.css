@@ -688,3 +688,58 @@ dialog[open]::backdrop{animation:fade .2s ease-out}
 /* 대시보드: 지금 할 일 → 일주일 D-day → 오늘 */
 #view>.panel:last-child,#view>section.panel:not(.now){margin-top:4px}
 .priorityDue.strong{color:#fff;background:#ffffff24}
+
+/* 대시보드 AI 비서 입력창 */
+.quickAsk{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:8px 8px 8px 16px;margin:-4px 0 10px;box-shadow:0 2px 10px #0f1b2d0a}
+.quickAsk:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px #2563eb1f}
+.qaIcon{display:grid;place-items:center;color:var(--accent);flex:none}
+.quickAsk input{flex:1;min-width:0;margin:0;border:0;background:none;padding:8px 0;font-size:15px;box-shadow:none}
+.quickAsk input:focus{outline:none;box-shadow:none}
+.quickAsk .primary{flex:none;width:42px;height:42px;padding:0;border-radius:12px}
+.qaChips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px}
+.qaChips .chip{font-size:13px}
+
+/* AI 계획: 일정 추가 제안 카드와 계획 블록 */
+.planAsk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);font-weight:600;color:var(--ink)}
+.planAsk svg{color:var(--accent)}
+.planAsk small{color:var(--muted);font-weight:500;margin-left:4px}
+.planAsk .primary{min-height:34px;padding:4px 14px}
+.planAsk.done{background:var(--accent-soft);border-color:transparent}
+.ev.plan .what{border-left-style:dashed}
+.ev.plan .kind{background:var(--accent-soft);color:var(--accent)}
+.tt.mini .lec.planblk{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 10%,#fff) 0 6px,#fff 6px 12px);border:1.5px dashed var(--c);border-left-width:1.5px}
+.evs .pcount{display:block;font-size:10.5px;font-weight:700;color:var(--accent);padding-left:2px}
+.cal .group .ev .kind{margin-left:auto}
+
+/* 대시보드 두 칸 높이 맞춤: '오늘' 칸이 '이번 주 일정' 높이를 따르고 넘치면 안에서 스크롤 */
+@media(min-width:1101px){
+.dash.two{align-items:stretch}
+.dash.two>.panel:first-child{contain:size;display:flex;flex-direction:column;overflow:hidden}
+.dash.two>.panel:first-child .tl{flex:1;min-height:0;overflow:auto;padding-right:4px}
+}
+
+/* 대시보드 숨통: 구역 사이 여백을 넓히고, 빠른 질문 칩은 입력창 안에 */
+#view>.now,#view>.quickAsk,#view>.strip,#view>.dash.two{margin-bottom:24px}
+#view>.quickAsk{margin-top:-4px}
+.quickAsk .qaChips{display:flex;gap:6px;margin:0;flex-wrap:nowrap;flex-shrink:0}
+.quickAsk .qaChips .chip{font-size:12.5px;padding:5px 11px;min-height:0;white-space:nowrap}
+@media(max-width:1250px){.quickAsk .qaChips .chip:nth-child(n+3){display:none}}
+@media(max-width:900px){.quickAsk .qaChips{display:none}}
+
+/* AI 계획: 연한 파랑 바탕 + 파란 점선(앱 기본 포인트색). 과목색 실선인 내 일정과 구분 */
+.ev.plan{background:#f3f7ff;margin:2px 0}
+.ev.plan:hover{background:#e9f0ff}
+.ev.plan .what{border-left:2px dashed #7fa2ee}
+.ev.plan .kind,.cal .group .ev.plan .kind{display:inline-flex;align-items:center;gap:3px;background:var(--accent-soft);color:var(--accent-ink)}
+.ev.plan .kind svg{color:var(--accent)}
+.ev.plan.live .kind{background:var(--accent);color:#fff}
+.ev.plan.live .kind svg{color:#fff}
+.tt.mini .lec.planblk{background:#e1eaff;border:1.5px dashed #7fa2ee;border-left:1.5px dashed #7fa2ee;color:var(--accent-ink);box-shadow:none}
+.tt.mini .lec.planblk b{display:flex;gap:3px;align-items:flex-start;color:var(--accent-ink);font-weight:600}
+.tt.mini .lec.planblk svg{flex-shrink:0;margin-top:1px;color:var(--accent)}
+.legend{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--muted);margin-left:8px}
+.legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.legend .lg-lec{background:#dfe8f7;border-left:3px solid var(--accent)}
+.legend .lg-ai{margin-left:8px;background:#e1eaff;border:1.5px dashed #7fa2ee}
+.evs .pcount{color:var(--accent-ink)}
+.evs .pcount::before{content:"✦ ";color:var(--accent)}

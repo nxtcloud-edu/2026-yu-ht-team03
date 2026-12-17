@@ -15,9 +15,9 @@ BASE = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://127.0.0.1:8000"
 
 # Tasks that E-Class does not know about: group chat notices, things said in class, personal deadlines.
 TASKS = [  # course, title, days from today, time, minutes, important, done, note
-    ("웹 프로그래밍", "팀플 주간 회의록 작성", -1, "23:59", 20, False, False,
+    ("웹 프로그래밍", "팀플 주간 회의록 작성", 0, "21:00", 20, True, False,
      "단톡방 공지: 회의 결정 사항과 다음 할 일을 정리해 팀장에게 공유"),
-    ("데이터베이스", "정규화 쪽지시험 준비", 0, "23:59", 60, True, False,
+    ("데이터베이스", "정규화 쪽지시험 준비", 1, "23:59", 60, True, False,
      "수업 중 구두 공지: 다음 수업 시작 10분 쪽지시험, 1NF~3NF 예제"),
     ("개인", "토익 정기시험 접수", 2, "18:00", 10, True, False, "접수 마감일, 응시료 결제 필요"),
     ("클라우드MLOps", "Docker 실습 환경 세팅", 3, "18:00", 90, False, False,
@@ -63,7 +63,8 @@ def main():
         client.post("/items", json={"course": course, "title": title, "due": str(today + timedelta(days=days)),
                                     "time": time, "minutes": minutes, "important": important, "done": done,
                                     "note": note, "demo": True}).raise_for_status()
-    for course, day, start, end, room in LECTURES:
+    # 시간표가 이미 있으면(직접 넣었거나 이미지로 가져온 경우) 예시 수업은 넣지 않는다.
+    for course, day, start, end, room in ([] if current["lectures"] else LECTURES):
         client.post("/lectures", json={"course": course, "day": day, "start": start, "end": end,
                                        "room": room, "demo": True}).raise_for_status()
     for title, note in PORTFOLIO:
