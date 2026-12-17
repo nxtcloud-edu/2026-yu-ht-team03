@@ -54,8 +54,9 @@ function render(){
  '<small>메뉴</small>'+nav.map((n,i)=>btn('nav'+i,icon(['layout-dashboard','calendar-days','book-open','list-checks','folder-open','sparkles','cloud-download'][i])+n+(i===5?icon('chevron-right',16):''),'nav '+(i===5?'assistantNav ':'')+(page===i?'active':''))).join('')+
  '<hr><small>내 과목</small><div class="subjects">'+courses().map((c,i)=>btn('course'+i,'<i style="background:'+color(c)+'"></i>'+esc(c),'nav '+(course===c?'active':''))).join('')+'</div><footer>'+
  btn('settings',icon('settings')+'설정','nav')+'</footer>'
- $('#top').innerHTML=btn('menu',icon('menu'),'mobile','메뉴')+'<div class="title"><small>'+Number(today.slice(5,7))+'월 '+Number(today.slice(8))+'일 '+day(today)+'요일</small><h1>'+nav[page]+'</h1></div><div class="spacer"></div>'+(page===0?btn('lms',icon('cloud-download',17)+'E-Class 가져오기','light'):'')+(page===6?'':btn(page===4?'portfolio':page===2?'lecture':'new',icon('plus',18)+(page===4?'새 포트폴리오':page===2?'수업 추가':'일정 추가'),'primary'))
+ $('#top').innerHTML=btn('menu',icon('menu'),'mobile','메뉴')+'<div class="title"><small>'+Number(today.slice(5,7))+'월 '+Number(today.slice(8))+'일 '+day(today)+'요일 · <span id="clock">'+hhmm()+'</span></small><h1>'+nav[page]+'</h1></div><div class="spacer"></div>'+(page===0?btn('lms',icon('cloud-download',17)+'E-Class 가져오기','light'):'')+(page===6?'':btn(page===4?'portfolio':page===2?'lecture':'new',icon('plus',18)+(page===4?'새 포트폴리오':page===2?'수업 추가':'일정 추가'),'primary'))
  $('#view').innerHTML=[dashboard,calendarPage,timetable,allTasks,portfolio,chat,showLibrary][page]()
+ if(page!==lastPage){const v=$('#view');v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter');lastPage=page;clearTimeout(v.t);v.t=setTimeout(()=>v.classList.remove('enter'),900)}
  if($('#history')){const h=$('#history');h.scrollTop=h.scrollHeight;$('#question button').disabled=pending.has(room().id)}
 }
 
@@ -64,17 +65,132 @@ function rows(list){
  return sort(list).map(t=>'<div class="row '+(t.done?'done':'')+'" style="--c:'+color(t.course)+'">'+btn('done'+t.id,t.done?icon('check',15):'','box',t.done?'완료 취소':'완료하기')+
  btn(page===3&&!course?'course'+courses().indexOf(t.course):'edit'+t.id,'<span class="details"><b>'+esc(t.title)+'</b><span class="meta"><label>'+esc(t.course)+'</label>'+icon('clock-3',13)+'<b class="dueTime">'+t.due.slice(5).replace('-','/')+' '+t.time+'</b> · '+t.minutes+'분'+(t.important?' · <span class="imp">중요</span>':'')+'</span></span><span class="badge '+tone(t)+'">'+dday(t)+'</span>','rowbtn')+'</div>').join('')||'<div class="empty">해당하는 일정이 없어요.</div>'
 }
-function why(t){
+function why(t,m=0,auto=false){
  const g=gap(t.due)
- return g<0?'기한이 '+(-g)+'일 지났어요. 가장 먼저 정리하세요.':g===0?'오늘 '+t.time+' 마감이에요. 지금 시작해야 해요.':g===1?'내일 '+t.time+' 마감이라 오늘 끝내 두면 여유가 생겨요.':'마감까지 '+g+'일 남았어요.'+(t.important?' 중요 표시된 과제예요.':'')
+ let s=g<0?'기한이 '+(-g)+'일 지났어요. 가장 먼저 정리하세요.':g===0?'오늘 '+t.time+' 마감이에요. 지금 시작해야 해요.':g===1?'내일 '+t.time+' 마감이라 오늘 끝내 두면 여유가 생겨요.':'마감까지 '+g+'일 남았어요.'+(t.important?' 중요 표시된 과제예요.':'')
+ const span=(auto?'다음 수업 전 ':'')+fmt(m)
+ if(m)s+=t.minutes<=m?' '+span+' 안에 끝낼 수 있어요.':' '+span+' 동안 일부를 먼저 진행해 두세요.'
+ return s
+}
+// ---- 시간 계산과 비서 규칙 (규칙이 사실을 계산하고, Gemini가 있으면 문장을 다듬는다) ----
+let nowEnter=false,lastPage=-1
+const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+const hhmm=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
+function schedule(){
+ const n=nowMin(),tl=todayLectures(),cur=tl.find(l=>mins(l.start)<=n&&n<mins(l.end)),next=tl.find(l=>mins(l.start)>n)
+ const free=!cur&&next?mins(next.start)-n:0
+ const text=cur?'지금 '+cur.course+' 수업 중 · '+cur.end+' 종료':next?'다음 수업 '+next.course+' '+next.start+(next.room?' · '+next.room:'')+' · '+fmt(free)+' 남음':tl.length?'오늘 수업이 모두 끝났어요':''
+ return {free,text}
+}
+function pick(m){
+ const p=sort(tasks.filter(t=>!t.done))
+ return (m&&p.find(t=>t.minutes<=m&&gap(t.due)<=3))||p[0]
+}
+function loads(){
+ const p=tasks.filter(t=>!t.done)
+ return [...Array(7)].map((_,i)=>{const s=plus(today,i),ts=p.filter(t=>i?t.due===s:t.due<=s);return {i,s,ts,m:ts.reduce((a,t)=>a+t.minutes,0)}})
+}
+const dayLabel=d=>d.i?day(d.s)+'요일('+Number(d.s.slice(8))+'일)':'오늘'
+function startPlan(t){
+ const n=taskNote(t).split('\n').map(x=>x.trim()).filter(Boolean)
+ const k=/다이어그램|ER/.test(t.title)?'diagram':/발표|영상|시연/.test(t.title)?'present':/시험|퀴즈|쪽지/.test(t.title)?'exam':/실습|코드|구현|세팅|배포|페이지|환경/.test(t.title)&&!/보고서/.test(t.title)?'build':'doc'
+ const steps={doc:['양식과 제출 조건 확인','소제목 3~4개만 먼저 적기','소제목별로 초안 채우기','파일명·형식 확인 후 제출'],diagram:['요구사항에서 개체(명사) 뽑기','개체별 주요 속성 적기','관계와 다대다 연결 테이블 그리기','양식에 옮겨 제출'],present:['전달할 핵심 한 문장 정하기','장면·슬라이드 순서 5개 적기','자료 만들기','리허설 한 번'],exam:['시험 범위 목록 만들기','범위별 예제 하나씩 직접 풀기','틀린 유형만 다시 보기'],build:['실행 환경부터 띄우기','가장 작은 동작 하나 완성','나머지 기능 붙이기','결과 화면 캡처']}[k]
+ const first=Math.max(10,Math.round(t.minutes/steps.length/5)*5)
+ return t.title+' · '+t.course+' · '+dday(t)+'\n\n'+(n[0]?'제출 조건: '+n.slice(0,2).join(' ')+'\n\n':'')+steps.map((x,i)=>(i+1)+'. '+x+(i?'':'  ← 지금 '+first+'분만 해 보세요')).join('\n')+'\n\n전체 예상 '+durationText(t.minutes)+'이에요. 첫 단계만 끝내도 다음이 훨씬 쉬워져요.'
+}
+function splitPlan(){
+ const ds=loads(),o=ds.find(d=>d.m>180)
+ if(!o)return '앞으로 7일 동안 하루 3시간을 넘는 날이 없어요. 지금 속도면 괜찮아요.'
+ const moves=[]
+ for(const t of [...o.ts].sort((a,b)=>b.minutes-a.minutes)){
+ if(o.m<=180)break
+ const to=ds.filter(d=>d.i<o.i&&d.m+t.minutes<=180).sort((a,b)=>a.m-b.m)[0]
+ if(!to)continue
+ to.m+=t.minutes;o.m-=t.minutes;moves.push('· '+t.title+' ('+durationText(t.minutes)+') → '+dayLabel(to)+'에 미리')
+ }
+ return dayLabel(o)+'에 마감 과제가 몰려 있어요.\n\n'+(moves.length?moves.join('\n')+'\n\n이렇게 나누면 '+dayLabel(o)+'은 '+fmt(o.m)+'으로 줄어요. 수업 사이 빈 시간에 넣어 보세요.':'앞날에도 여유가 부족해요. 가장 큰 과제부터 오늘 30분씩 나눠 시작해 보세요.')
+}
+function nowPlan(){
+ const sc=schedule(),auto=sc.free>=15,m=auto?sc.free:60,t=pick(m)
+ if(!t)return '남은 할 일이 없어요. 쉬어도 괜찮아요.'
+ return (sc.text?sc.text+'\n\n':'')+'지금 할 일: '+t.title+' ('+t.course+')\n'+why(t,m,auto)
+}
+function conditions(list,one){
+ const l=(one?list:list.filter(t=>gap(t.due)<=6)).slice(0,5)
+ if(!l.length)return '이번 주 마감 과제가 없어요.'
+ return l.map(t=>{const n=taskNote(t).split('\n').map(x=>x.trim()).filter(Boolean);return '· '+t.title+' ('+t.due.slice(5).replace('-','/')+' '+t.time+')\n  '+(n.length?n.slice(0,2).join(' '):'메모 없음')}).join('\n\n')
+}
+const doForMe=s=>/대신|(보고서|레포트|리포트|과제|답안|정답|코드|다이어그램|설계서|본문|에세이|발표 ?자료|문제|일지|계획서|제안서).{0,10}(써|작성해|풀어|짜|그려|만들어|완성해|알려)/.test(s)&&!/체크리스트|계획 짜|일정|시작/.test(s)
+function guide(t){
+ return '과제 결과물은 직접 작성해야 해요. 대신 스스로 끝낼 수 있게 길잡이를 드릴게요.\n\n'+(t?startPlan(t)+'\n\n':'')+'막히는 개념이 있으면 "○○가 뭐야?"처럼 구체적으로 물어보세요. 개념은 설명해 드릴게요.'
+}
+function checklist(t){
+ const note=taskNote(t),items=[]
+ const part=note.match(/([^.\n]*?)\s*항목을 작성/)
+ if(part)part[1].split(/,|및|·/).map(x=>x.trim()).filter(Boolean).forEach(x=>items.push(x+' 포함했나요?'))
+ if(/양식/.test(note))items.push('자료실 양식을 사용했나요?')
+ const file=note.match(/[가-힣A-Za-z0-9_]+\.(pdf|zip|pptx?|docx|hwp|png)/i)
+ if(file)items.push('파일명을 '+file[0]+' 형식으로 맞췄나요?')
+ else{const f=note.match(/\b(ZIP|PDF|PPT|PNG)\b/i);if(f)items.push(f[0].toUpperCase()+' 형식으로 저장했나요?')}
+ const size=note.match(/A4\s*\d+(\s*~\s*\d+)?\s*장|\d+분\s*(이내|이하)/);if(size)items.push('분량 '+size[0]+'을 지켰나요?')
+ const cap=note.match(/캡처\s*\d+\s*장\s*이상/);if(cap)items.push(cap[0]+' 넣었나요?')
+ if(!items.length)note.split(/\n|\.\s/).map(x=>x.trim()).filter(x=>x.length>4).slice(0,3).forEach(x=>items.push(x.replace(/[.。]$/,'')+' — 확인했나요?'))
+ items.push(t.due.slice(5).replace('-','/')+' '+t.time+' 전에 제출할 수 있나요?','제출한 파일을 다시 열어 깨지지 않았는지 확인했나요?')
+ return t.title+' 제출 전 체크리스트\n\n'+items.map(x=>'☐ '+x).join('\n')
+}
+function suggestions(r){
+ if(r.subject){
+ const p=sort(tasks.filter(t=>!t.done&&t.course===r.subject)).slice(0,2)
+ return p.length?[p[0].title+' 어떻게 시작하면 좋을까?',p[0].title+' 제출 전 체크리스트 만들어줘',...(p[1]?[p[1].title+' 어떻게 시작하면 좋을까?']:[p[0].title+' 제출 조건 알려줘'])]:[r.subject+' 이번 주 일정 알려줘']
+ }
+ const o=loads().find(d=>d.m>180)
+ return ['지금 남은 시간에 뭐부터 할까?',o?dayLabel(o).replace(/\(.*\)/,'')+'에 과제 '+fmt(o.m)+' 몰렸는데 어떻게 나눌까?':'이번 주에 과제 몰리는 날 있어?','오늘 할 일 정리해줘']
+}
+// 질문을 규칙으로 처리할 수 있으면 사실(계산 결과)을 돌려준다. 처리할 수 없으면 ''.
+function ruleAnswer(s,list,hit){
+ const t=hit||list[0]
+ if(doForMe(s))return guide(t)
+ if(/체크리스트/.test(s)&&t)return checklist(t)
+ if(/어떻게 시작|시작하면|시작할까/.test(s)&&t)return startPlan(t)
+ if(/몰렸|몰리는|나눌|나눠|분산/.test(s))return splitPlan()
+ if(/뭐부터|남은 시간|지금 뭐/.test(s))return nowPlan()
+ if(/조건|제출 방법|제출 형식/.test(s))return conditions(hit?[hit]:list,!!hit)
+ return ''
+}
+// ---- 완료 효과와 답변 타이핑 ----
+function burst(el,c){
+ if(!el)return
+ const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,palette=[c,'#c6f135','#2563eb','#ff8a76','#ffd166']
+ for(let i=0;i<26;i++){
+ const d=document.createElement('i'),a=Math.random()*Math.PI*2,v=60+Math.random()*90
+ d.className='confetti';d.style.cssText='left:'+x+'px;top:'+y+'px;background:'+palette[i%palette.length]+';--dx:'+Math.cos(a)*v+'px;--dy:'+(Math.sin(a)*v-40)+'px;--r:'+(Math.random()*540-270)+'deg'
+ document.body.appendChild(d);setTimeout(()=>d.remove(),900)
+ }
+}
+async function stream(el){
+ if(!el)return
+ const html=el.innerHTML,text=el.textContent,step=Math.max(1,Math.ceil(text.length/70))
+ for(let i=0;i<=text.length;i+=step){el.textContent=text.slice(0,i);const h=$('#history');if(h)h.scrollTop=h.scrollHeight;await sleep(16)}
+ el.innerHTML=html
+}
+// ---- 과제 상세 창 ----
+function classOf(t){return /E-Class 공지/.test(t.note||'')||t.eclass_id?library?.classes.find(c=>c.name===t.course):null}
+function detail(t){
+ const c=classOf(t),g=gap(t.due),note=taskNote(t)
+ const docs=c?c.docs.map(d=>'<a class="material" href="'+docLinks.get(d.file)+'" target="_blank" rel="noopener"><span>PDF</span>'+esc(d.title)+'</a>').join(''):''
+ popup(esc(t.title),'<p class="detail-meta"><span class="dot" style="background:'+color(t.course)+'"></span>'+esc(t.course)+' · '+deadlineLabel(t)+' 마감 · <b class="'+(g<0?'late':'')+'">'+dday(t)+'</b> · 예상 '+durationText(t.minutes)+'</p>'+
+ (note?'<h4 class="detail-h">제출 조건 · 메모</h4><p class="pre detail-note">'+esc(note)+'</p>':'')+
+ (docs?'<h4 class="detail-h">강의 자료</h4>'+docs:'')+
+ '<div class="line">'+(c?'<a class="light" href="/eclass/#'+c.id+'" target="_blank" rel="noopener">E-Class 강의실 열기 ↗</a>':'')+btn('askt'+t.id,icon('sparkles',16)+'AI에게 묻기','light')+btn('edit'+t.id,'수정','light')+'<div class="spacer"></div>'+btn('done'+t.id,icon('check',16)+(t.done?'완료 취소':'완료 처리'),'primary')+'</div>')
 }
 function now(){
  const p=sort(tasks.filter(t=>!t.done)),late=p.filter(t=>gap(t.due)<0).length,hot=Math.max(1,p.filter(t=>gap(t.due)<=0).length)
  if(!p.length)return '<section class="now"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span></div><h2>남은 할 일이 없어요</h2><p class="why">공지를 붙여넣으면 마감과 중요도를 읽어 다음 할 일을 골라 드려요.</p><div class="now-act">'+btn('notice',icon('file-text',17)+'공지 붙여넣기','accent')+btn('lms',icon('cloud-download',17)+'E-Class 가져오기','ghost')+'</div></div></section>'
  slide=Math.min(slide,p.length-1)
- const card=(t,i)=>'<div class="heroSlide'+(i>=hot?' later':'')+'"><div class="priorityTitle"><h2>'+esc(t.title)+'</h2><span class="priorityDue '+tone(t)+'">'+dday(t)+'</span></div><div class="now-meta"><span><i class="dot" style="background:'+color(t.course)+'"></i>'+esc(t.course)+'</span><strong>'+icon('alarm-clock',15)+deadlineLabel(t)+' 마감</strong><span>'+icon('clock-3',15)+'예상 '+durationText(t.minutes)+'</span></div><p class="why">'+esc(why(t))+'</p><div class="now-act">'+btn('done'+t.id,icon('check',17)+'완료했어요','accent')+btn('edit'+t.id,'자세히 보기','ghost')+btn('plan','오늘의 추천 계획 '+icon('arrow-right',15),'ghost planLink')+'</div></div>'
+ const sc=schedule(),fm=sc.free>=15?sc.free:0,enter=nowEnter;nowEnter=false
+ const card=(t,i)=>'<div class="heroSlide'+(i>=hot?' later':'')+'"><div class="priorityTitle"><h2>'+esc(t.title)+'</h2><span class="priorityDue '+tone(t)+'">'+dday(t)+'</span></div><div class="now-meta"><span><i class="dot" style="background:'+color(t.course)+'"></i>'+esc(t.course)+'</span><strong>'+icon('alarm-clock',15)+deadlineLabel(t)+' 마감</strong><span>'+icon('clock-3',15)+'예상 '+durationText(t.minutes)+'</span></div><p class="why">'+esc(why(t,fm,!!fm))+'</p><div class="now-act">'+btn('go'+t.id,'과제하러 가기 '+icon('arrow-right',17),'accent')+btn('view'+t.id,'자세히 보기','ghost')+btn('done'+t.id,icon('check',16)+'완료','ghost')+btn('plan','오늘의 추천 계획 '+icon('arrow-right',15),'ghost planLink')+'</div></div>'
  const dots=p.length>1?'<div class="heroDots"><button type="button" class="heroNav" data-act="heroPrev" aria-label="이전 과제"'+(slide?'':' disabled')+'>‹</button>'+p.map((t,i)=>'<button type="button" class="heroDot'+(i===slide?' on':'')+(i>=hot?' later':'')+'" data-act="heroDot'+i+'" aria-label="'+esc(t.title)+' 보기" title="'+esc(t.title)+'"></button>').join('')+'<button type="button" class="heroNav" data-act="heroNext" aria-label="다음 과제"'+(slide>=p.length-1?' disabled':'')+'>›</button></div>':''
- return '<section class="now"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span>'+(late?'<span class="priorityDue red">기한 지남 '+late+'건</span>':'')+dots+'</div>'+
+ return '<section class="now'+(enter?' enter':'')+'"><div><div class="now-top"><span class="kicker">'+icon('alarm-clock',15)+'지금 할 일</span>'+(sc.text?'<span class="free">'+icon('book-open',14)+esc(sc.text)+'</span>':'')+(late?'<span class="priorityDue red">기한 지남 '+late+'건</span>':'')+dots+'</div>'+
  '<div class="heroCarousel" data-hot="'+hot+'"><div class="heroTrack" style="transform:translateX('+(-slide*100)+'%)">'+p.map(card).join('')+'</div></div></div></section>'
 }
 function heroGo(h,i){
@@ -341,8 +457,8 @@ function chatBody(text){
 function historyHtml(){
  const r=room(),list=r.messages
  const next=sort(tasks.filter(t=>!t.done&&(!r.subject||t.course===r.subject)))[0]
- const q=['남은 과제 알려줘','이번 주 계획 짜줘','우선순위 알려줘']
- if(!list.length)return '<div class="welcome"><b>'+(next?esc(next.title)+'부터 시작할까요?':'어떤 도움이 필요하세요?')+'</b><p>'+(next?esc(next.course)+' · '+esc(next.due)+' '+esc(next.time)+' 마감 · 예상 '+next.minutes+'분':'과제와 마감일을 함께 정리해 보세요.')+'</p><div class="line">'+q.map((v,i)=>btn('ask'+i,v,'chip')).join('')+'</div></div>'
+ const q=suggestions(r)
+ if(!list.length)return '<div class="welcome"><p class="guide-note">'+icon('book-open',15)+'과제를 대신 써 주지 않아요. 스스로 끝낼 수 있게 길잡이를 드려요.</p><b>'+(next?esc(next.title)+'부터 시작할까요?':'어떤 도움이 필요하세요?')+'</b><p>'+(next?esc(next.course)+' · '+esc(next.due)+' '+esc(next.time)+' 마감 · 예상 '+next.minutes+'분':'과제와 마감일을 함께 정리해 보세요.')+'</p><div class="line">'+q.map((v,i)=>btn('ask'+i,v,'chip')).join('')+'</div></div>'
  return (r.before?btn('olderChats','이전 메시지 40개 보기','muted olderChats'):'')+list.map(m=>m.who==='me'?'<p class="bubble">'+esc(m.text)+'</p>':'<div class="pre">'+(m.source?'<small class="tag">'+esc(m.source)+'</small>':'')+chatBody(m.text)+pdfLinks(m,r)+'</div>').join('')+(pending.has(r.id)?'<small role="status">답변을 준비하고 있어요…</small>':'')
 }
 function chat(){
@@ -355,7 +471,7 @@ function chat(){
  return '<section class="panel assistantBox"><div class="assistantGrid">'+side+'<div class="conversation"><div class="line assistantHead"><span class="assistantIcon">'+icon('sparkles',21)+'</span><h3>'+heading+'</h3></div>'+
  '<div class="talk"><div id="history" role="log" aria-live="polite">'+historyHtml()+'</div>'+
  '<div class="composer"><div id="pdfBar">'+pdfBar(r)+'</div><form id="question"><textarea rows="1" required maxlength="10000" aria-label="AI 비서에게 질문" placeholder="'+(r.subject?esc(r.subject)+'에 대해 물어보세요':'과제나 공부 계획을 물어보세요')+'"></textarea><button class="primary" aria-label="보내기">'+icon('send',18)+'</button></form>'+
- '<div class="line modeLine">'+(ai?'<label class="agree"><input type="checkbox" id="chatAI" '+(chatConsent?'checked':'')+'> Gemini 사용 · 질문, 최근 대화와 미완료 과제를 Google에 전송</label>':'<small>로컬 모드 · 과제 조회 및 일정 계획</small>')+'<div class="spacer"></div>'+btn('chatclear','대화 지우기','muted')+'</div></div></div></div></div></section>'
+ '<div class="line modeLine">'+(ai?'<small>AI 답변은 Gemini(Google)로 처리돼요. 질문, 최근 대화와 미완료 과제가 전송되니 개인정보는 넣지 마세요.</small>':'<small>Gemini 키가 없어 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣으면 AI가 답해요.</small>')+'<div class="spacer"></div>'+btn('chatclear','대화 지우기','muted')+'</div></div></div></div></div></section>'
 }
 function refreshRoom(r){
  if(!$('#history')||room()!==r)return
@@ -401,7 +517,7 @@ function plan(list=tasks.filter(t=>!t.done&&gap(t.due)<3)){
  return sort(list).map((t,i)=>{n+=t.minutes;return (i+1)+'. '+t.title+' ('+durationText(t.minutes)+')\n'+t.due+' '+t.time+' 마감 · '+(taskNote(t)||'요구사항 확인 → 작업 → 제출 확인')}).join('\n\n')+(n?'\n\n예상 작업 시간 '+durationText(n):'예정된 작업이 없어요.')
 }
 function popup(title,content){dialogId++;modal.innerHTML='<div class="line"><h3>'+title+'</h3><div class="spacer"></div>'+btn('close',icon('x'),'','닫기')+'</div>'+content;if(!modal.open)modal.showModal()}
-function consent(){return ai?'<label class="agree"><input type="checkbox" id="ai"> Gemini로 분석 (입력 내용과 파일 또는 일정 정보를 Google에 전송)</label>':'<p class="hint">로컬 분석 사용 중 · Gemini 키 설정 시 AI 분석 가능</p>'}
+function consent(){return '<p class="hint">'+(ai?'Gemini(Google)로 분석해요. 입력 내용과 파일이 전송되니 개인정보는 가려 주세요.':'Gemini 키가 없어 기본 분석만 해요. .env에 GEMINI_API_KEY를 넣으면 AI가 분석해요.')+'</p>'}
 function editor(t={},port=t.portfolio){
  const f=(k,l,v,type='text',attr='')=>'<label>'+l+'<input name="'+k+'" type="'+type+'" value="'+esc(v)+'" '+attr+' required></label>'
  popup(port?'포트폴리오 편집':t.id?'일정 수정':'일정 추가','<form id="editor">'+(!port&&!t.id?btn('notice',icon('file-text',17)+'공지에서 자동 입력','light'):'')+f('title','제목',t.title,'text','maxlength="180"')+(port?'':f('course','과목',t.course||course||'기타','text','list="courses" maxlength="100"')+'<datalist id="courses">'+courses().map(c=>'<option value="'+esc(c)+'">').join('')+'</datalist><div class="fields">'+f('due','마감일',t.due??(selected||today),'date')+f('time','마감 시간',t.time||'23:59','time')+'</div><div class="fields">'+f('minutes','예상 소요 시간 (분)',t.minutes||60,'number','min="5" max="1440"')+'<label class="agree"><input type="checkbox" name="important" '+(t.important?'checked':'')+'>중요 일정</label></div>')+'<label>'+(port?'내용':'메모 · 제출 조건')+'<textarea maxlength="24000" name="note" rows="'+(port?12:3)+'">'+esc(t.note)+'</textarea></label><div class="line">'+(t.id?btn('remove'+t.id,'삭제','danger'):'')+'<div class="spacer"></div><button class="primary">저장하기</button></div></form>')
@@ -465,7 +581,7 @@ function analyze(port=false,value='',lms=false){
  try{
  if(file?.size>6291456)throw Error('6MB 이하 파일을 선택하세요.')
  const data=file?await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(file)}):''
- let v=await api('analyze','POST',{mode:port?'portfolio':'notice',text:f.querySelector('textarea').value,file:data,filename:file?.name,ai:!!$('#ai')?.checked})
+ let v=await api('analyze','POST',{mode:port?'portfolio':'notice',text:f.querySelector('textarea').value,file:data,filename:file?.name,ai:!!ai})
  if(token===dialogId&&modal.open)editor({title:v.title,course:v.course,note:v.note,due:v.due||'',minutes:v.minutes,time:v.time,important:v.important},port)
  }catch(err){f.querySelector('#error').textContent=err.message}
  finally{button.disabled=false;button.textContent='분석 후 확인하기'}
@@ -527,7 +643,7 @@ async function answer(s){
  const course=chatCourse||tagOf(s),change=/미뤄|옮겨|바꿔|변경해|변경$/.test(s) && /마감|기한|일정|내일|모레|오늘|요일|일로/.test(s)
  let list=sort(tasks.filter(t=>!t.done&&(!chatCourse||t.course===chatCourse))),reply='',kind=''
  const from=chatCourse?'course':'all'
- const useAI=!change && !!$('#chatAI')?.checked
+ const useAI=!change && !!ai
  const docs=change?[]:pdfSelection(r,s)
  const wantsPdf=/pdf|첨부파일|강의자료|과제 양식/i.test(s)
  let sources=[]
@@ -541,7 +657,7 @@ async function answer(s){
  show()
  await saveChat(r)
  if(!change&&(docs.length||wantsPdf)&&!useAI){
-  reply='PDF를 읽으려면 Gemini 사용을 체크하고 질문해 주세요.'
+  reply='PDF를 읽으려면 Gemini 키가 필요해요. .env에 GEMINI_API_KEY를 넣고 서버를 재시작해 주세요.'
  }else if(!change&&wantsPdf&&!docs.length){
   reply='선택한 PDF가 없어요. 입력창 위에서 과목 자료를 선택하거나 컴퓨터에서 PDF를 추가해 주세요.'
  }else if(change){
@@ -554,6 +670,27 @@ async function answer(s){
  reply='과제 제목과 변경할 날짜를 함께 알려 주세요. 예: 모델 배포 실험 보고서 내일로 변경'
  }else{
  if(course)list=list.filter(t=>t.course===course)
+ // 규칙으로 계산할 수 있는 질문은 사실을 먼저 계산하고, Gemini가 있으면 그 사실로 문장을 쓰게 한다.
+ const hit=list.find(t=>s.includes(t.title))||tasks.find(t=>s.includes(t.title))
+ const explain=/뭐야|뭔가요|무엇|왜|설명|차이|개념|어떻게 해|의미|아냐|아닌가|아닐까|될까|돼\?|괜찮|어때|어떨까|해야 할까|가능할까|늦었|늦은|늦지/.test(s)
+ const ruled=docs.length?'':(doForMe(s)?ruleAnswer(s,list,hit):explain?'':ruleAnswer(s,list,hit))
+ if(ruled){
+  reply=ruled;kind='rule'
+  let label='기본 기능'
+  if(useAI){
+   const rel=(hit?[hit]:list.slice(0,5)).map(t=>({title:t.title,course:t.course,due:t.due,time:t.time,minutes:t.minutes,note:taskNote(t).slice(0,600)}))
+   try{
+    const v=await api('analyze','POST',{mode:'assist',ai:true,text:'질문: '+s+'\n\n계산 결과:\n'+ruled+'\n\n관련 과제:\n'+JSON.stringify(rel)})
+    if(typeof v.answer==='string'&&v.answer.trim()){reply=v.answer.trim();label='Gemini';question.gemini=true}
+    else label='기본 기능 · Gemini 연결 실패'
+   }catch(err){label='기본 기능 · Gemini 연결 실패'}
+  }
+  pending.delete(r.id)
+  chatLog.push({id:replyId,who:'ai',text:reply,sources,gemini:!!question.gemini,source:label,course,kind,from,at:Date.now()})
+  show()
+  if(room()===r)await stream([...document.querySelectorAll('#history .pre')].pop())
+  return
+ }
  if(useAI){
   const context={question:s,course,today,now:hm(nowMin()),history,timetable:weekTimetable(),freeWindows:freeWindows(),tasks:[]}
   for(const {title,course,due,time,important,minutes,note} of list){
@@ -579,10 +716,12 @@ async function answer(s){
  }
  else if(/공강|빈 시간/.test(s))reply=freeWindows(2).map(d=>d.date+' '+d.day+' · '+(d.free.join(', ')||'공강 없음')).join('\n')
  else if(/오늘|계획|내일|이번 주|우선|과제|일정|마감/.test(s))reply=plan(list.filter(t=>s.includes('내일')?gap(t.due)===1:s.includes('오늘')?gap(t.due)<=0:s.includes('이번 주')?gap(t.due)<=6-(dt(today).getDay()+6)%7:true))
- else reply='로컬 모드에서는 오늘 할 일, 이번 주 마감, 과제 우선순위, 과제명과 변경 날짜를 입력할 수 있어요.'
+ else reply='Gemini 키가 없어 이 질문에는 답하기 어려워요.\n\n이런 건 지금 바로 답할 수 있어요.\n'+suggestions(r).map(x=>'· '+x).join('\n')
  }
- chatLog.push({id:replyId,who:'ai',text:reply,sources,gemini:!!question.gemini,source:question.gemini?'Gemini':'로컬',course,kind,from,at:Date.now()})
+ chatLog.push({id:replyId,who:'ai',text:reply,sources,gemini:!!question.gemini,source:question.gemini?'Gemini':'기본 기능',course,kind,from,at:Date.now()})
+ pending.delete(r.id)
  show()
+ if(room()===r)await stream([...document.querySelectorAll('#history .pre')].pop())
 }
 
 document.addEventListener('submit',e=>{if(e.target.id==='question'){e.preventDefault();const input=e.target.querySelector('textarea');if(pending.has(room().id)||!input.value.trim())return;ask(input.value.trim()).catch(err=>toast(err.message));input.value=''}})
@@ -609,7 +748,13 @@ document.addEventListener('click',async e=>{
  else if(a.startsWith('tab')){filter=id;render()}
  else if(a.startsWith('heroDot'))heroGo(b.closest('.now').querySelector('.heroCarousel'),id)
  else if(a==='heroPrev'||a==='heroNext'){const h=b.closest('.now').querySelector('.heroCarousel');heroGo(h,slide+(a==='heroNext'?1:-1))}
- else if(a.startsWith('done')){await api('items/'+id,'PUT',{...t,done:!t.done});await load()}
+ else if(a.startsWith('done')){
+  if(!t.done){const row=b.closest('.row'),card=b.closest('.now');burst(b,color(t.course));row?.classList.add('completing');card?.classList.add('leaving');if(row||card)await sleep(row?420:320)}
+  await api('items/'+id,'PUT',{...t,done:!t.done});if(modal.open)modal.close();nowEnter=!t.done;await load()
+  if(!t.done){const left=tasks.filter(x=>!x.done&&gap(x.due)<=0).length;toast(left?'완료! 오늘 할 일이 '+left+'개 남았어요.':'오늘 할 일을 모두 끝냈어요! 🎉')}
+ }
+ else if(a.startsWith('go')){const c=classOf(t);if(c)window.open('/eclass/#'+c.id,'_blank','noopener');else detail(t)}
+ else if(a.startsWith('view'))detail(t)
  else if(a.startsWith('edit'))editor(t)
  else if(a.startsWith('remove')&&confirm('삭제할까요?')){await api('items/'+id,'DELETE');modal.close();await load()}
  else if(a==='close')modal.close()
@@ -621,6 +766,7 @@ document.addEventListener('click',async e=>{
  else if(a==='unlink'){localStorage.removeItem('demo-class-connected');render();toast('자동 연동을 해제했어요. 저장된 자료와 일정은 유지됩니다.')}
  else if(a==='plan')showPlan()
  else if(a==='askc')await openProject(course)
+ else if(a.startsWith('askt')){modal.close();await openProject(t.course);await ask(t.title+' 어떻게 시작하면 좋을까?')}
  else if(a==='olderChats')await olderMessages()
  else if(a==='chatArchive')await showArchive()
  else if(a==='chatDocs')pickPdfs()
@@ -640,7 +786,7 @@ document.addEventListener('click',async e=>{
   }
  }
  else if(a.startsWith('ask'))await ask(b.textContent)
- else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'Gemini 키 설정됨 · 분석 시 전송 여부 선택':'로컬 모드 · Gemini를 사용하려면 서버에 GEMINI_API_KEY 환경 변수를 설정하고 재시작하세요.')+'</p>'+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
+ else if(a==='settings')popup('설정','<p>이 PC의 SQLite에 저장되는 개인용 서비스입니다.</p><p>'+(ai?'Gemini 키 설정됨 · AI 비서와 공지 분석이 Gemini로 답해요.':'Gemini 키 없음 · 기본 기능만 동작해요. .env에 GEMINI_API_KEY를 넣고 서버를 재시작하세요.')+'</p>'+btn('demo','예시 일정 삭제','light')+btn('seed','빈 목록에 예시 추가','light'))
  else if(a==='demo'||a==='seed'){await api('sample',a==='demo'?'DELETE':'POST');modal.close();course='';await load()}
  else if(a.startsWith('download')){let link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['# '+t.title+'\n\n'+t.note],{type:'text/markdown'}));link.download=t.title+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)}
  }catch(err){toast(err.message)}
@@ -661,6 +807,14 @@ async function init(){
  if(hash.startsWith('#eclass='))analyze(false,decodeURIComponent(hash.slice(8)),true)
 }
 init().catch(err=>toast(err.message))
+// 1분마다 시계와 시간 기준 화면(대시보드, 시간표)을 조용히 갱신한다.
+let shownMinute=hhmm()
+setInterval(()=>{
+ const m=hhmm();if(m===shownMinute||!today)return
+ shownMinute=m
+ const c=$('#clock');if(c)c.textContent=m
+ if((page===0||page===2)&&!modal.open&&!swipe&&!$('.confetti'))render()
+},15000)
 window.addEventListener('focus',async()=>{
  if(!today||modal.open||page>3)return
  try{

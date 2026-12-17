@@ -298,7 +298,7 @@ def reserve_gemini():
         c.execute("DELETE FROM gemini_calls WHERE sent<=? AND blocked_until<=?",(now-86400,now))
         blocked=c.execute("SELECT max(blocked_until) FROM gemini_calls").fetchone()[0] or 0
         reason="Google에서 요청을 제한해 앱이 잠시 대기 중이에요."
-        for seconds,limit,label in [(60,2,"1분"),(86400,15,"24시간")]:
+        for seconds,limit,label in [(60,10,"1분"),(86400,200,"24시간")]:
             hit=c.execute("SELECT sent FROM gemini_calls WHERE sent>? ORDER BY sent DESC LIMIT 1 OFFSET ?",
                           (now-seconds,limit-1)).fetchone()
             if hit and hit[0]+seconds>blocked:
@@ -306,13 +306,13 @@ def reserve_gemini():
                 reason=f"이 앱의 최근 {label} Gemini 요청 한도({limit}회)에 도달했어요."
         if blocked>now:
             when=datetime.fromtimestamp(blocked+1).strftime("%m/%d %H:%M:%S")
-            raise HTTPException(429,f"{reason} {when}부터 다시 시도하세요. 새 채팅도 한도를 공유해요. Gemini 사용을 해제하면 로컬 모드로 일정을 확인할 수 있어요.")
+            raise HTTPException(429,f"{reason} {when}부터 다시 시도하세요. 새 채팅도 한도를 공유해요.")
         c.execute("INSERT INTO gemini_calls(sent) VALUES(?)",(now,))
 
 @app.post("/api/analyze")
 def analyze(x:Input):
     if x.pdfs and not (x.mode=="chat" and x.ai and key):
-        raise HTTPException(400,"PDF 질문은 AI 비서에서 Gemini 사용을 선택해 주세요.")
+        raise HTTPException(400,"PDF 질문은 Gemini 키가 설정되어 있어야 해요.")
     extra,img=read_file(x)
     if x.mode=="timetable" and not img:
         raise HTTPException(400,"시간표 이미지가 필요해요.")
@@ -346,12 +346,10 @@ def analyze(x:Input):
                  'JSON 형식은 {"answer":"한국어 답변","sources":[{"document":1,"page":1}]} 이다. '
                  '실제 근거로 사용한 PDF의 document 번호와 표지부터 1로 세는 실제 PDF 쪽 번호를 sources에 넣고, 관련 없는 경우 빈 배열로 둔다.')
     config={"responseMimeType":"application/json"}
-    if model=="gemini-3.1-flash-lite":
-        config["thinkingConfig"]={"thinkingLevel":"HIGH"}
     reserve_gemini()
     try:
         res=httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                       headers={"x-goog-api-key":key},timeout=httpx.Timeout(30,read=None),
+                       headers={"x-goog-api-key":key},timeout=httpx.Timeout(30,read=90),
                        json={"contents":[{"parts":documents+[{"text":prompt}]+([img] if img else [])}],
                              "generationConfig":config})
         res.raise_for_status()
@@ -382,7 +380,7 @@ def analyze(x:Input):
                 c.execute("UPDATE gemini_calls SET blocked_until=max(blocked_until,?)",
                           (datetime.now(timezone.utc).timestamp()+delay,))
             when=(datetime.now()+timedelta(seconds=delay+1)).strftime("%m/%d %H:%M:%S")
-            raise HTTPException(429,f"Google의 Gemini 요청 한도에 도달했어요. 앱에서 {when}부터 재시도할 수 있어요. 새 채팅도 한도를 공유해요. Gemini 사용을 해제하면 로컬 모드로 일정을 확인할 수 있어요.") from None
+            raise HTTPException(429,f"Google의 Gemini 요청 한도에 도달했어요. 앱에서 {when}부터 재시도할 수 있어요. 새 채팅도 한도를 공유해요.") from None
         detail={
             400:"요청 형식 또는 키를 확인하세요.",
             401:"키 인증에 실패했어요.",
