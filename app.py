@@ -13,6 +13,12 @@ from chat_store import build_chat_api, Turn
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 root = Path(__file__).parent
+# Load NAME=value lines from .env next to app.py. Variables already set in the shell win.
+if (root/".env").is_file():
+    for line in (root/".env").read_text(encoding="utf-8-sig").splitlines():
+        name, sep, value = line.strip().partition("=")
+        if sep and name and not name.startswith("#"):
+            os.environ.setdefault(name.strip(), value.strip().strip("'\""))
 app = FastAPI()
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1","testserver"])
 key = (os.getenv("GEMINI_API_KEY") or "").strip()
@@ -319,7 +325,12 @@ def analyze(x:Input):
         return local(s,x.mode)
     task={"portfolio":"프로젝트를 정리해 title과 note를 반환. note는 개요, 주요 작업, 기술, 본인 기여, 결과를 줄바꿈으로 구분. 근거 없는 기여나 성과는 확인 필요로 표시.",
           "eclass":'각 과제의 예상 소요 시간, 중요 여부, 짧은 한국어 작업 계획을 작성한다. id를 유지하고 {"plans":[{"id":1,"minutes":60,"important":false,"note":"계획"}]} 형식으로 반환한다. 제출 조건은 지어내지 않는다.',
-          "chat":'대학생의 학습 도우미로서 question에 직접 답한다. {"answer":"한국어 답변"} 형식으로 반환한다. history는 이전 대화, tasks는 현재 미완료 과제다. timetable은 이번 주 수업 시간표(day는 월~일)이고, freeWindows는 today부터 7일 동안 09:00~22:00 중 수업 사이의 빈 시간(공강)이다. now는 현재 시각이다. 시간을 배치하거나 계획을 제안할 때는 freeWindows 안에서만 배치하고 수업 시간과 겹치지 않게 한다. 공강 정보가 질문과 무관하면 언급하지 않는다. 후속 질문은 대화 맥락을 반영한다. 개념 질문에는 이해하기 쉬운 예시를 들고, 일정 계획을 요청한 경우에만 마감과 소요 시간을 고려해 우선순위와 이유를 제시한다. 등록되지 않은 과제나 기한을 지어내지 말고 실제 변경을 수행했다고 하지 않는다. 필요한 정보가 부족하면 구체적인 질문 하나를 한다. 간단한 질문에는 짧게, 복잡한 질문에는 줄바꿈으로 단계를 나누어 답한다.',
+          "chat":'대학생의 학습 도우미로서 question에 직접 답한다. {"answer":"한국어 답변"} 형식으로 반환한다. history는 이전 대화, tasks는 현재 미완료 과제다. timetable은 이번 주 수업 시간표(day는 월~일)이고, freeWindows는 today부터 7일 동안 09:00~22:00 중 수업 사이의 빈 시간(공강)이다. now는 현재 시각이다. 시간을 배치하거나 계획을 제안할 때는 freeWindows 안에서만 배치하고 수업 시간과 겹치지 않게 한다. 공강 정보가 질문과 무관하면 언급하지 않는다. 후속 질문은 대화 맥락을 반영한다. 개념 질문에는 이해하기 쉬운 예시를 들고, 일정 계획을 요청한 경우에만 마감과 소요 시간을 고려해 우선순위와 이유를 제시한다. 등록되지 않은 과제나 기한을 지어내지 말고 실제 변경을 수행했다고 하지 않는다. 필요한 정보가 부족하면 구체적인 질문 하나를 한다. 간단한 질문에는 짧게, 복잡한 질문에는 줄바꿈으로 단계를 나누어 답한다. 학업 윤리: 과제의 본문, 답안, 코드, 다이어그램 같은 제출물을 대신 작성하거나 정답을 알려주지 않는다. 그런 요청을 받으면 직접 해야 한다고 짧게 알리고, 개념 설명, 시작 단계, 체크리스트, 스스로 생각해 볼 질문으로만 안내한다.',
+          "assist":"너는 대학생의 일정 비서다. '계산 결과'는 앱이 시간표, 마감, 공지에서 정확히 계산한 사실이다. "
+                   "날짜, 시각, 분, 과제명, 과목명, 제출 조건, 파일명은 바꾸거나 지어내지 말고 그대로 사용하라. "
+                   "질문에 맞게 다정하고 자연스러운 한국어로 다시 써서 450자 이내로 answer에 반환. 목록이나 체크박스(☐)가 있으면 목록 형식을 유지하라. "
+                   "과제 시작 단계는 '관련 과제'의 공지 내용에 맞게 더 구체적으로 다듬어도 된다. 변경을 실행했다고 하지 말 것. "
+                   "학업 윤리: 과제의 본문, 답안, 코드, 다이어그램 같은 제출물을 대신 작성하거나 정답을 알려주지 말고 방향과 단계만 안내할 것.",
           "notice":"한 과제의 title, course, due(YYYY-MM-DD), time(HH:MM), important(boolean), minutes(예상 작업 분), note(제출조건과 행동 계획)를 추출. 모르는 날짜나 시간은 빈 문자열."}
     task["timetable"]=('주간 시간표 이미지에서 모든 수업 블록을 읽고 {"lectures":[{"course":"과목명","day":0,"start":"09:00","end":"10:30","room":"강의실"}]} 형식으로 반환. '
                        '열의 요일을 월=0 화=1 수=2 목=3 금=4 토=5 일=6 정수로 변환한다. 같은 과목도 요일과 시간대별로 분리한다. '

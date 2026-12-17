@@ -137,6 +137,15 @@ function steps(){
  return '<section class="panel setup"><div class="line"><h3>시작하기</h3><span class="count">'+done+' / 3</span><div class="spacer"></div>'+btn('seed','예시 데이터로 둘러보기','muted')+'</div><div class="steps">'+
  s.map(([ok,ic,t,d,act,label],i)=>'<div class="step'+(ok?' ok':'')+'"><span class="num">'+(ok?icon('check',16):i+1)+'</span><div><b>'+t+'</b><p>'+d+'</p>'+(ok?'<small>완료</small>':btn(act,icon(ic,16)+label,'light'))+'</div></div>').join('')+'</div></section>'
 }
+function weekStrip(){
+ const p=tasks.filter(t=>!t.done)
+ return '<div class="strip">'+[...Array(7)].map((_,i)=>{
+ const s=plus(today,i),ts=sort(p.filter(t=>i?t.due===s:t.due<=s)),load=ts.reduce((a,t)=>a+t.minutes,0)
+ return '<div class="sday'+(i?'':' today')+(ts.length?'':' free')+'" style="--i:'+i+'"><button type="button" data-act="day'+s+'" class="shead" title="'+s+' 일정 보기"><b>'+(i?'D-'+i:'D-DAY')+'</b><span>'+day(s)+' '+Number(s.slice(8))+'</span></button>'+
+ '<div class="stasks">'+ts.slice(0,3).map(t=>'<button type="button" data-act="edit'+t.id+'" class="stask'+(gap(t.due)<0?' late':'')+'" style="--c:'+color(t.course)+'" title="'+esc(t.course)+' · '+t.time+' 마감"><i></i><span>'+esc(t.title)+(gap(t.due)<0?' <em>(지남)</em>':'')+'</span></button>').join('')+(ts.length>3?'<small>외 '+(ts.length-3)+'건</small>':'')+(ts.length?'':'<small class="snone">마감 없음</small>')+'</div>'+
+ (load?'<em class="sload'+(load>180?' over':'')+'">'+fmt(load)+'</em>':'')+'</div>'
+ }).join('')+'</div>'
+}
 function timeline(){
  const n=nowMin(),late=sort(tasks.filter(t=>!t.done&&gap(t.due)<0))
  const ev=[...todayLectures().map(l=>({at:l.start,act:'lec'+l.id,c:l.course,title:l.course,sub:(l.room?l.room+' · ':'')+l.start+'–'+l.end,kind:'수업',past:mins(l.end)<=n,live:mins(l.start)<=n&&n<mins(l.end)})),
@@ -168,7 +177,7 @@ function courseTiles(){
  return '<div class="line courseHeading"><h3>과목별 과제</h3><span class="count">'+tasks.filter(t=>!t.done).length+'개 남음</span><div class="spacer"></div>'+btn('nav3','전체 보기 '+icon('chevron-right',15),'muted')+'</div><div class="tiles">'+list.map(([c,p])=>'<button type="button" data-act="course'+all.indexOf(c)+'" class="tile" style="--c:'+color(c)+'"><b>'+esc(c)+'</b><small>'+esc(p[0].title)+'</small><span class="tileFoot"><span class="badge '+tone(p[0])+'">'+dday(p[0])+'</span><em>'+p.length+'개 남음</em></span></button>').join('')+'</div>'
 }
 function dashboard(){
- return steps()+(tasks.length?now():'')+courseTiles()+'<div class="dash">'+timeline()+soon()+weekList()+'</div>'+
+ return steps()+(tasks.length?now():'')+weekStrip()+courseTiles()+'<div class="dash">'+timeline()+soon()+weekList()+'</div>'+
  (tasks.some(t=>t.demo)?'<p class="hint">예시 데이터가 들어 있어요. 설정에서 한 번에 지울 수 있어요.</p>':'')
 }
 function calendar(){
