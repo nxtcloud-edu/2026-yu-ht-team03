@@ -484,13 +484,14 @@ function lectureEditor(l={}){
 function calendarPage(){
  // 일정표: 고정된 수업(시간표) + AI가 짠 계획 + 마감을 하루 단위로 함께 본다.
  const s=selected||today
- const ev=[...lectures.filter(l=>l.day===wd(s)).map(l=>({a:mins(l.start),html:btn('lec'+l.id,'<span class="at">'+l.start+'</span><span class="what" style="--c:'+color(l.course)+'"><b>'+esc(l.course)+'</b><small>'+esc(l.room||'')+' '+l.start+'–'+l.end+'</small></span><span class="kind klec">수업</span>','ev')})),
-  ...planBlocks().filter(b=>b.date===s).map(b=>({a:b.a,html:btn('view'+b.taskId,'<span class="at">'+hm(b.a)+'</span><span class="what" style="--c:'+color(b.course)+'"><b>'+esc(b.title)+'</b><small>'+esc(b.course)+' · '+hm(b.a)+'–'+hm(b.b)+'</small></span><span class="kind">'+icon('sparkles',12)+'AI 계획'+'</span>','ev plan')}))].sort((x,y)=>x.a-y.a)
+ const del=(act,label)=>btn(act,icon('trash',15),'evdel',label)
+ const ev=[...lectures.filter(l=>l.day===wd(s)).map(l=>({a:mins(l.start),html:'<div class="evrow">'+btn('lec'+l.id,'<span class="at">'+l.start+'</span><span class="what" style="--c:'+color(l.course)+'"><b>'+esc(l.course)+'</b><small>'+esc(l.room||'')+' '+l.start+'–'+l.end+'</small></span><span class="kind klec">수업</span>','ev')+del('lecdel'+l.id,'수업 삭제')+'</div>'})),
+  ...planBlocks().filter(b=>b.date===s).map(b=>({a:b.a,html:'<div class="evrow">'+btn('view'+b.taskId,'<span class="at">'+hm(b.a)+'</span><span class="what" style="--c:'+color(b.course)+'"><b>'+esc(b.title)+'</b><small>'+esc(b.course)+' · '+hm(b.a)+'–'+hm(b.b)+'</small></span><span class="kind">'+icon('sparkles',12)+'AI 계획'+'</span>','ev plan')+del('plandel'+b.date+'_'+b.a+'_'+b.taskId,'AI 계획 삭제')+'</div>'}))].sort((x,y)=>x.a-y.a)
  const ts=tasks.filter(t=>t.due===s),planned=planBlocks().some(b=>b.date===s)
  return '<div class="grid cal">'+calendar()+'<section class="panel"><small class="kick">선택한 날</small><h3>'+Number(s.slice(5,7))+'월 '+Number(s.slice(8))+'일 '+day(s)+'요일</h3>'+
- '<div class="group"><h4>시간순 일정 <span>'+ev.length+'</span></h4>'+(ev.length?ev.map(x=>x.html).join(''):'<p class="empty-s">수업도 AI 계획도 없어요.</p>')+'</div>'+
+ '<div class="group"><h4>시간순 일정 <span>'+ev.length+'</span>'+(planned?btn('planday'+s,'AI 계획 모두 지우기','muted evclear'):'')+'</h4>'+(ev.length?ev.map(x=>x.html).join(''):'<p class="empty-s">수업도 AI 계획도 없어요.</p>')+'</div>'+
  (planned?'':'<p class="hint">AI 비서가 수업 사이 빈 시간에 과제를 배치해 줄 수 있어요.</p>'+btn('qa0',icon('sparkles',16)+'이번 주 계획 짜줘','light'))+
- '<div class="group"><h4>마감 <span>'+ts.length+'</span></h4>'+rows(ts)+'</div>'+btn('new',icon('plus',16)+'이 날짜에 추가','light')+'</section></div>'
+ '<div class="group"><h4>마감 <span>'+ts.length+'</span></h4>'+(ts.length?sort(ts).map(t=>'<div class="evrow">'+rows([t])+del('remove'+t.id,'과제 삭제')+'</div>').join(''):rows(ts))+'</div>'+btn('new',icon('plus',16)+'이 날짜에 추가','light')+'</section></div>'
 }
 
 function courseLeft(c){
@@ -830,7 +831,7 @@ document.addEventListener('click',async e=>{
  else if(a==='allc'||a==='backTasks')go(3)
  else if(a==='scanSchedule')imageTimetable()
  else if(a==='lecture')lectureEditor()
- else if(a.startsWith('lecdel')&&confirm('이 수업을 시간표에서 삭제할까요?')){await api('lectures/'+id,'DELETE');modal.close();await load()}
+ else if(a.startsWith('lecdel')&&confirm('이 수업을 시간표에서 삭제할까요?\n매주 반복되는 수업이라 모든 주에서 사라져요.')){await api('lectures/'+id,'DELETE');modal.close();await load()}
  else if(a.startsWith('lec')&&!a.startsWith('lecdel'))lectureEditor(lectures.find(l=>l.id===id))
  else if(a.startsWith('day'))go(1,{selected:a.slice(3)})
  else if(a==='prev'||a==='next'){month=new Date(month.getFullYear(),month.getMonth()+(a==='prev'?-1:1),1);render()}
@@ -847,7 +848,7 @@ document.addEventListener('click',async e=>{
  else if(a.startsWith('go')){const c=classOf(t);if(c)window.open('/eclass/#'+c.id,'_blank','noopener');else detail(t)}
  else if(a.startsWith('view'))detail(t)
  else if(a.startsWith('edit'))editor(t)
- else if(a.startsWith('remove')&&confirm('삭제할까요?')){await api('items/'+id,'DELETE');modal.close();await load()}
+ else if(a.startsWith('remove')&&confirm((t?'\''+t.title+'\' ':'')+'삭제할까요?')){await api('items/'+id,'DELETE');modal.close();await load()}
  else if(a==='close')modal.close()
  else if(a==='new')editor()
  else if(a==='lms')go(6)
@@ -856,6 +857,8 @@ document.addEventListener('click',async e=>{
  else if(a==='clearTimetable')await clearTimetable()
  else if(a==='unlink'){localStorage.removeItem('demo-class-connected');render();toast('자동 연동을 해제했어요. 저장된 자료와 일정은 유지됩니다.')}
  else if(a==='plan')showPlan()
+ else if(a.startsWith('plandel')){const [d,m,tid]=a.slice(7).split('_');saveJSON(planKey,loadJSON(planKey,[]).filter(b=>!(b.date===d&&String(b.a)===m&&String(b.taskId)===tid)));render();toast('AI 계획 1개를 지웠어요.')}
+ else if(a.startsWith('planday')){const d=a.slice(7),left=loadJSON(planKey,[]),n=left.filter(b=>b.date===d).length;if(confirm('이 날의 AI 계획 '+n+'개를 지울까요?')){saveJSON(planKey,left.filter(b=>b.date!==d));render();toast('AI 계획 '+n+'개를 지웠어요.')}}
  else if(a.startsWith('planAdd')||a.startsWith('planSkip')){
   const r=room(),m=r.messages[id],o=loadJSON(offerKey,{})
   if(m&&o[m.id]){
