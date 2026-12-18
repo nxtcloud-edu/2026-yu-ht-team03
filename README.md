@@ -4,6 +4,7 @@ This repository belongs to Team 03 of the Yeonsung University Kirothon.
 ## Campus ON
 
 연성대 키로톤용 개인 일정 관리 웹 앱. Python 3.12, FastAPI, SQLite, JavaScript로 구현했다.
+<img width="2400" height="1560" alt="image" src="https://github.com/user-attachments/assets/89b9ef45-ec16-4e7a-8da0-e3bd15aac107" />
 
 ## 실행
 
