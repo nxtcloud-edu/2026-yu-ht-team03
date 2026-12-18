@@ -34,6 +34,14 @@ async def restrict(request: Request, call_next):
         return JSONResponse({"detail":"허용되지 않은 요청입니다."},status_code=403)
     return await call_next(request)
 
+@app.middleware("http")
+async def fresh_static(request: Request, call_next):
+    # 화면 파일은 매번 최신인지 확인하게 해서, 수정 후 옛 JS/CSS가 남아 있지 않게 한다.
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 @contextmanager
 def db():
     con = sqlite3.connect(os.getenv("CAMPUS_DB",root/"campus.db"))
